@@ -43,7 +43,8 @@ software/systems engineer: be technical and concrete, with specific examples.
   `FakeZaparoo.play` / `quit_game` act like the MiSTer's own menu; quitting writes a history
   entry. Used by tests *and* `simulate`
 - Shared with the siblings via mcp-server-shared (pinned by `shared.lock`):
-  `remote.py`, `logsafe.py`, `tasks.py`, `ratelimit.py`, `tests/test_{remote,authorization,logsafe,tasks,ratelimit}.py`,
+  `remote.py`, `logsafe.py`, `tasks.py`, `ratelimit.py`, `feedback.py` (carried unregistered: no tool uses it),
+  `tests/test_{remote,authorization,logsafe,tasks,ratelimit,feedback}.py`,
   `scripts/sync_shared.py`. **Never edit them here**; change mcp-server-shared, then
   `python scripts/sync_shared.py --update`. CI's `shared-drift` job enforces it.
 - `deploy/alpine/`: OpenRC services (user `mcp-mister`): `mcp-server-misterfpga` (MCP over HTTP,
