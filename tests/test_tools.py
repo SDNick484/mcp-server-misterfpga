@@ -147,7 +147,14 @@ async def test_search_finds_the_same_game_on_both_misters_with_different_refs(mc
         ("Office", "Office/101"),
         ("Family Room", "Family Room/4812"),
     }
-    assert body["unavailable"] == [] and body["truncated"] is False
+    assert body["unavailable"] == [] and body["truncated"] is False and body["note"] is None
+
+
+async def test_search_with_no_match_says_what_was_searched_and_what_to_try(mcp_client):
+    body = ok(await mcp_client.call_tool("mister_search_games", {"query": "zzzzqq", "system": "snes"}))
+    assert body["results"] == []
+    assert "Nothing matched 'zzzzqq' in system 'snes' on Office, Family Room" in body["note"]
+    assert "mister_list_systems" in body["note"]
 
 
 async def test_search_tells_variants_apart(mcp_client):

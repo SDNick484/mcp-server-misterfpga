@@ -259,7 +259,7 @@ comes from Zaparoo `systems` plus `launchers`, keeping launchers with `backend =
 - **Args:** `query` is 1–100 chars. `system` is a Zaparoo system id, matched with
   `fuzzySystem=true`. `limit` is 1–50.
 - **Result:** each row has `ref`, `host`, `name`, `system`, `system_name`, `variant` (the
-  `disambiguatingTags` as text, e.g. "region:us"), and `relative_path`. Also `truncated`.
+  `disambiguatingTags` as text, e.g. "region:us"), and `relative_path`. Also `truncated`, and a `note` (what was searched, what to try) when nothing matched.
 - With your ROMs shared from OMV, both MiSTers will list the same game. They come back as two
   rows with two refs, which is correct: the ref says which TV.
 

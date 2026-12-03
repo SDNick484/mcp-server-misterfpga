@@ -150,6 +150,7 @@ class Search(TypedDict):
     results: list[GameInfo]
     truncated: bool  # more matched than limit; narrow the query or pass system
     unavailable: list[str]
+    note: str | None  # set when nothing matched: what was searched and what to try next
 
 
 class HistoryEntry(TypedDict):
@@ -356,7 +357,15 @@ async def mister_search_games(
                     "path": str(row.get("relativePath") or row.get("path") or ""),
                 }
             )
-    return {"results": results, "truncated": truncated, "unavailable": unavailable}
+    note = None
+    if rows and not results:
+        where = f" in system {system!r}" if system else ""
+        note = (
+            f"Nothing matched {query!r}{where} on {', '.join(h.name for h, _ in rows)}. Try fewer or shorter words, "
+            "drop the system filter, or check system ids with mister_list_systems; mister_get_status shows whether "
+            "a MiSTer's game database is indexed (an empty one finds nothing)."
+        )
+    return {"results": results, "truncated": truncated, "unavailable": unavailable, "note": note}
 
 
 def _when(stamp: str | None) -> datetime:
