@@ -344,6 +344,28 @@ reaches) answer without auth, for monitoring, with the commit the install script
 the OpenRC service as its user, an MCP call over HTTP against the simulator, and the Access settings from
 the env file turning the Access check on.
 
+### In a container (optional)
+
+`deploy/docker/Dockerfile` builds a non-root image (user 10001) with `config.json`, the SSH key it points to,
+`track-state.json` and the save backups in the `/data` volume (`MISTERFPGA_CONFIG_DIR=/data`,
+`MISTERFPGA_BACKUP_DIR=/data/backups`):
+
+```sh
+docker build -f deploy/docker/Dockerfile -t mcp-server-misterfpga .
+docker run --rm -it -v misterfpga-data:/data mcp-server-misterfpga check --host <mister ip> \
+  --ssh --ssh-key /data/mister_ed25519                                     # once per MiSTer, key copied into /data first
+docker run -d --name misterfpga -p 127.0.0.1:8716:8716 -v misterfpga-data:/data \
+  -e MCP_HTTP_BIND=0.0.0.0 -e CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com -e CF_ACCESS_AUD=<aud tag> \
+  mcp-server-misterfpga
+```
+
+Inside the container the server has to listen on `0.0.0.0`, which it refuses without the Access settings.
+The container needs TCP 7497 (Zaparoo Core) and TCP 22 (SSH) to each MiSTer; nothing is discovered, so
+bridge networking is enough. The play tracker is the same image with `track` as its command, the same `/data`
+volume and the `MISTERFPGA_MQTT_*` settings. `deploy/docker/docker-compose.yml` is the same thing with host
+networking. CI builds the image and checks that it runs as non-root and that `serve --http` answers `/healthz`
+(`deploy/docker/smoke-test.sh`).
+
 ## Logs
 
 stderr only (stdout is the MCP stdio transport). Addresses and MACs are redacted unless
