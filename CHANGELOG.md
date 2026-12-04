@@ -4,6 +4,7 @@
 
 ### Added
 
+- Continuous deployment with [ha-deploy](https://github.com/SDNick484/ha-deploy)'s release mode: `deploy/app.toml` (the manifest, both services), `deploy/release/build.sh` (an unprivileged build of one release), and a CI `release` job (`deploy/release/rehearse.sh`) that runs a real adopt, deploy, and rollback of the server and the play tracker in an Alpine container. `python -m misterfpga_mcp` now runs the command line.
 - CI `audit` job: pip-audit scans the runtime dependencies for known vulnerabilities on every push, PR, and weekly run.
 - `deploy/docker/`: the optional non-root container now has `ENTRYPOINT` plus `CMD` (so `--version` and `check` run as one-off commands), a `/data` volume, a health check and `.dockerignore`, and a CI `docker` job builds it and checks it serves (`smoke-test.sh`).
 - `mister_search_games` returns a `note` when nothing matched: what was searched and what to try next.
@@ -12,6 +13,7 @@
 
 ### Changed
 
+- Both Alpine services start the server with `python -m misterfpga_mcp` from the venv beside `run.sh`, and use `/opt/mcp-server-misterfpga/current` when it exists (release mode). A plain `install.sh` install behaves as before.
 - A Cloudflare Access service token now gets 403 unless its client ID is in `MCP_ALLOWED_SERVICE_TOKENS`, and automated callers may use only the tiers in `MCP_AUTOMATION_TIERS` (default `read,power-off`).
 
 ## [0.1.0]

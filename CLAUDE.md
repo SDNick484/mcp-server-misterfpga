@@ -50,6 +50,14 @@ software/systems engineer: be technical and concrete, with specific examples.
 - `deploy/alpine/`: OpenRC services (user `mcp-mister`): `mcp-server-misterfpga` (MCP over HTTP,
   port 8716) and `mcp-server-misterfpga-track` (`run.sh track`); HTTP, Access and MQTT settings in
   `/etc/mcp-server-misterfpga/env`. Install and smoke test (which drives the service over HTTP)
+- `deploy/app.toml`, `deploy/release/`: continuous deployment through ha-deploy's release mode (its
+  `docs/contract.md` is the format), for both services. `build.sh` builds one release unprivileged into
+  `$HADEPLOY_OUT` (a `--copies` venv and `run.sh`); `rehearse.sh` (the CI `release` job) runs a real
+  adopt, deploy, and rollback. Both init scripts use `/opt/mcp-server-misterfpga/current` when it
+  exists. A release is built in one place and run from another, so nothing may start the server through
+  `venv/bin/mcp-server-misterfpga`: use `python -m misterfpga_mcp`. ha-deploy restarts every service in
+  the manifest, so the tracker has to be able to run: the rehearsal gives it a config.json with a
+  documentation-address MiSTer and `MISTERFPGA_MQTT_HOST`, because without them it exits 2.
 - `tests/`: `conftest.py` (`sim`, `configured`, `mcp_client`), `test_tools` (contract and
   behavior through an in-process MCP `Client`), `test_safety`, `test_ini`, `test_backup`,
   `test_nfc`, `test_zaparoo`, `test_config`, `test_cli` and `test_stdio` (subprocesses),
