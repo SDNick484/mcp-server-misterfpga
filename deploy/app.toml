@@ -1,0 +1,35 @@
+# What ha-deploy's release mode needs to deploy this repo on every green merge to main
+# (https://github.com/SDNick484/ha-deploy, docs/contract.md). Nothing here is host specific: the
+# health URL and the pins this file must stay inside are in the deploy host's own registry.
+# deploy/release/rehearse.sh (the CI `release` job) runs a real adopt, deploy, and rollback with it.
+schema = 1
+service_user = "mcp-mister"
+# The MCP server and the play tracker: two services from one release, restarted together.
+services = ["mcp-server-misterfpga", "mcp-server-misterfpga-track"]
+# python3 and py3-pip build and run the venv; openssh-client is what install.sh installs for the
+# service user's ssh-keygen and ssh-copy-id (the server itself speaks SSH through asyncssh).
+apk_packages = ["python3", "py3-pip", "openssh-client"]
+# The service user's home and working directory: config.json, the SSH key, pinned host keys, and
+# track-state.json. Small, so it is snapshotted whole. The save backups (backup_dir, no default)
+# belong elsewhere; one placed under here would need a snapshot_exclude entry.
+data_dirs = ["/var/lib/mcp-server-misterfpga"]
+build = ["sh", "deploy/release/build.sh"]
+health_timeout_s = 60
+# Changes to these alone don't change what runs, so they don't need a deploy.
+ignore_paths = [
+    ".dockerignore",
+    ".github",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "HARDWARE_VALIDATION.md",
+    "README.md",
+    "deploy/docker",
+    "dev",
+    "docs",
+    "scripts",
+    "tests",
+]
+
+[init_scripts]
+mcp-server-misterfpga = "deploy/alpine/mcp-server-misterfpga.initd"
+mcp-server-misterfpga-track = "deploy/alpine/mcp-server-misterfpga-track.initd"

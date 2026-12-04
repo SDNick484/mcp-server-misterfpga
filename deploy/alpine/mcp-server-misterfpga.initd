@@ -9,8 +9,15 @@ description="MCP server for MiSTer FPGA devices, over Streamable HTTP"
 
 # supervise-daemon restarts the server if it exits (respawn_* below).
 supervisor="supervise-daemon"
-# run.sh loads /etc/mcp-server-misterfpga/env, then execs `mcp-server-misterfpga serve --http`.
-command="/opt/mcp-server-misterfpga/run.sh"
+# run.sh loads /etc/mcp-server-misterfpga/env, then execs `python -m misterfpga_mcp serve --http`.
+# Under ha-deploy's release mode (deploy/app.toml) the code is the release that
+# /opt/mcp-server-misterfpga/current points at; after a plain install.sh it is in
+# /opt/mcp-server-misterfpga itself.
+if [ -x /opt/mcp-server-misterfpga/current/run.sh ]; then
+	command="/opt/mcp-server-misterfpga/current/run.sh"
+else
+	command="/opt/mcp-server-misterfpga/run.sh"
+fi
 command_user="mcp-mister:mcp-mister"
 directory="/var/lib/mcp-server-misterfpga"
 output_log="/var/log/mcp-server-misterfpga/server.log"

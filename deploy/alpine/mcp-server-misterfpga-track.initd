@@ -10,7 +10,14 @@ name="mcp-server-misterfpga-track"
 description="MiSTer play tracker for Home Assistant (MQTT)"
 
 supervisor="supervise-daemon"
-command="/opt/mcp-server-misterfpga/run.sh"
+# Under ha-deploy's release mode (deploy/app.toml) the code is the release that
+# /opt/mcp-server-misterfpga/current points at; after a plain install.sh it is in
+# /opt/mcp-server-misterfpga itself.
+if [ -x /opt/mcp-server-misterfpga/current/run.sh ]; then
+	command="/opt/mcp-server-misterfpga/current/run.sh"
+else
+	command="/opt/mcp-server-misterfpga/run.sh"
+fi
 command_args="track"
 command_user="mcp-mister:mcp-mister"
 directory="/var/lib/mcp-server-misterfpga"
