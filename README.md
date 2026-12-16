@@ -17,8 +17,11 @@ conventions, and sharing code with them through
 [mcp-server-shared](https://github.com/SDNick484/mcp-server-shared).
 [docs/DESIGN.md](https://github.com/SDNick484/mcp-server-misterfpga/blob/main/docs/DESIGN.md) is the design, the research behind it, and the decisions.
 
-**Status:** verified against the simulator only. [HARDWARE_VALIDATION.md](https://github.com/SDNick484/mcp-server-misterfpga/blob/main/HARDWARE_VALIDATION.md)
-is the checklist for a first session with real MiSTers.
+**Status:** one partial run on a real MiSTer Pi (2026-12-16): Zaparoo access without a key, search,
+launch by ref, status, screenshots, `set_ini` and SSH work; six assumptions are verified on hardware and
+the rest are still simulator-only ([table](#what-has-been-confirmed-on-hardware)).
+[HARDWARE_VALIDATION.md](https://github.com/SDNick484/mcp-server-misterfpga/blob/main/HARDWARE_VALIDATION.md)
+is the checklist, with what each step has seen so far.
 
 ## Set up your MiSTer
 
@@ -48,7 +51,11 @@ MiSTer's root password is `1`. Give it a key once, from the machine this server 
 ```sh
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/mister_ed25519
 ssh-copy-id -i ~/.ssh/mister_ed25519.pub root@<mister-ip>
+ssh root@<mister-ip> 'chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys'
 ```
+
+The `chmod` matters: MiSTer Linux ships `/root/.ssh` group-writable, and sshd ignores the key until it
+isn't. A MiSTer Linux update replaces `/root`, so the key has to be added again after one (issue #27).
 
 SSH is optional per MiSTer; without it, `get_status` lists what's unavailable.
 
@@ -436,26 +443,26 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | Assumption | Confidence | Status | Claim |
 | --- | --- | --- | --- |
 | `Z-ENDPOINT` | high | simulator-only | Zaparoo's API: JSON-RPC 2.0 over `ws://<host>:7497/api/v0.1`; `ping` → `pong` |
-| `Z-LEGACY` | high | simulator-only | MiSTer admits unauthenticated LAN clients (no encryption by default) |
+| `Z-LEGACY` | high | hardware-verified | MiSTer admits unauthenticated LAN clients (no encryption by default) |
 | `Z-LEGACY-CAPS` | high | simulator-only | such a client may launch, search, screenshot, use NFC; not device or update methods |
 | `Z-RUN-WAITS` | high | simulator-only | `run` returns after the launch finishes, with categorized errors |
 | `Z-STOP-MENU` | medium | simulator-only | `stop` returns an FPGA core to the menu |
-| `Z-MEDIAID` | medium | simulator-only | `media.meta` by `mediaId` gives the launch script; ids last until a reindex |
+| `Z-MEDIAID` | medium | hardware-verified | `media.meta` by `mediaId` gives the launch script; ids last until a reindex |
 | `Z-TRACKS-MENU` | medium | simulator-only | menu launches are tracked too (with `recents=1`, `log_file_entry=1`) |
 | `Z-NOTIFY` | high | simulator-only | `media.started` / `media.stopped` payloads |
 | `Z-HISTORY` | medium | simulator-only | play history includes menu launches |
 | `Z-SESSION-TIMES` | medium | simulator-only | a session's live start and its history entry agree (the tracker's catch-up) |
-| `Z-SCREENSHOT` | high | simulator-only | `screenshot` returns a base64 PNG and where it was saved |
+| `Z-SCREENSHOT` | high | hardware-verified | `screenshot` returns a base64 PNG and where it was saved |
 | `Z-NFC` | medium | simulator-only | `readers.write` waits for a card; UIDs are normalized; scans show in `tokens` |
 | `Z-SCRIPT` | low | simulator-only | `**mister.script:update_all.sh` runs Update All on screen |
 | `M-INI-SECTIONS` | high | simulator-only | how MiSTer matches `[sections]` |
 | `M-INI-KEYS` | high | simulator-only | the key table, from Main_MiSTer `cfg.cpp` |
 | `M-INI-APPLY` | medium | simulator-only | INI changes apply at the next core load |
-| `M-INI-RENAME` | low | simulator-only | write-then-rename works on the SD card over SFTP |
+| `M-INI-RENAME` | low | hardware-verified | write-then-rename works on the SD card over SFTP |
 | `M-CMD` | high | simulator-only | `load_core` on `/dev/MiSTer_cmd` |
-| `M-CORENAME` | high | simulator-only | `/tmp/CORENAME`, `MENU` in the menu |
+| `M-CORENAME` | high | hardware-verified | `/tmp/CORENAME`, `MENU` in the menu |
 | `M-PATHS` | medium | simulator-only | saves and save states locations |
-| `M-SSH` | medium | simulator-only | root SSH with a key, and SFTP |
+| `M-SSH` | medium | hardware-verified | root SSH with a key (once `/root/.ssh` is mode 700; lost on a Linux update), and SFTP |
 | `S-ACTIVE` | medium | simulator-only | attract mode ⇔ SAM's `loop_core` process |
 | `S-HANDOFF` | medium | simulator-only | picking up a controller in attract mode reloads the game |
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |

@@ -435,7 +435,9 @@ games".
   - The host key is pinned by `check --ssh` after you confirm the fingerprint shown on screen
     (TOFU); a changed key is refused.
   - Key authentication only. MiSTer's stock password (`1`) is never stored;
-    HARDWARE_VALIDATION.md covers `ssh-copy-id`.
+    HARDWARE_VALIDATION.md covers `ssh-copy-id` and the `chmod 700 /root/.ssh` it needs on MiSTer.
+  - Pinning catches the wrong device answering, but MiSTer's stock host keys are probably the same
+    on every MiSTer (issue #27), and a stock MiSTer also accepts root password `1` over SSH and FTP.
 - **Zaparoo methods are allow-listed.**
   - The client can only send: `version`, `media`, `media.search`, `media.meta`, `media.active`,
     `media.history`, `media.history.top`, `systems`, `launchers`, `run`, `stop`, `screenshot`,
@@ -500,7 +502,7 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | M-CMD | `/dev/MiSTer_cmd` accepts `load_core <path>` | `input.cpp` | high |
 | M-CORENAME | `/tmp/CORENAME` holds the running core, `MENU` in the menu | Zaparoo `mister/config` | high |
 | M-PATHS | Saves in `/media/fat/saves`, states in `/media/fat/savestates` | MiSTer conventions | medium |
-| M-SSH | root SSH on 22 with key auth after `ssh-copy-id` | MiSTer Linux docs | medium |
+| M-SSH | root SSH on 22 with key auth once `/root/.ssh` is mode 700 (stock is 775; a Linux update removes the key) | MiSTer Linux docs; run 1 | medium |
 | S-ACTIVE | SAM is attracting ⇔ a `MiSTer_SAM_on.sh loop_core` process exists | SAM's `there_can_be_only_one` | medium |
 | S-HANDOFF | With `playcurrentgame=yes`, SAM exits and reloads the game (a new `media.started`) | `MiSTer_SAM_on.sh` `play_or_exit` | medium |
 | U-REBOOT | update_all may reboot (`autoreboot` defaults to true) | Update_All `config.py` | high |
