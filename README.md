@@ -374,6 +374,12 @@ su -s /bin/sh deploy -c 'ha-deploy adopt mcp-misterfpga --sha "$(git -C /srv/mcp
 rc-update add mcp-server-misterfpga default
 ```
 
+From then on, run `check`, `doctor` and `call` by hand through the release too, as the service does:
+`su -s /bin/sh mcp-mister -c '/opt/mcp-server-misterfpga/current/run.sh doctor'`. The plain install's
+`/opt/mcp-server-misterfpga/venv` stays behind as the fallback, at whatever `install.sh` last put there,
+and deploys never update it: a command run from it is older code than the service, and may lack
+checks the service has (the confirmation for costly tools, for one).
+
 The CI `release` job (`deploy/release/rehearse.sh`) runs that adoption with the real deployer in an
 `alpine:3.24` container, then a deploy of a second commit, and a deploy of a commit that cannot start,
 which must end with the previous release running again, both services included.

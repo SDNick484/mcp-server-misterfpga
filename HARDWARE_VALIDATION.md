@@ -6,7 +6,8 @@ the ones before it, and each names the assumptions it confirms (ids from
 
 **Runs so far.** Run 1 (2026-12-16, a MiSTer Pi, MiSTer Linux release 260912, Zaparoo Core 2.25.0)
 covered parts of steps 1, 3, 4, 5 and 7, driven with `check`, `doctor` and `call` from the Alpine
-service on another host, with nobody watching the TV. What it saw is recorded under each step, and
+service's host (the server at commit 6a56989, from the host's older plain install), with nobody
+watching the TV. What it saw is recorded under each step, and
 `assumptions.py` has the notes. Steps 2, 6 and 8 to 13 have not run.
 
 Plan on about an hour for the first MiSTer and twenty minutes for the second. Steps 1 to 6 are
@@ -121,10 +122,12 @@ showed its title screen: **Z-MEDIAID** verified. A second `launch` while it ran 
 menu with no warning. Nobody watched the TV, so **Z-RUN-WAITS** and **Z-STOP-MENU** stay unchecked
 (partial notes). Not tried: `-v`, and the `Office/999999` refusal.
 
-Seen once, not explained: `return_to_menu` was one of eight `call` lines pasted together, and the
-person doesn't recall its confirmation prompt, yet it ran. Replaying a costly call followed by more
-pasted lines under BusyBox `ash` and bash, the next pasted line was read as the answer and the call
-was refused, every time. Next time, type costly calls one at a time and watch for the prompt.
+Explained after the run: `return_to_menu` ran with no confirmation prompt, pasted with seven other
+lines and then again typed alone with a game running. The `call` commands came from the host's old
+plain-install venv (commit 6a56989), which predates the confirmation for costly tools; the service
+itself ran a release with it. Run `call` through `/opt/mcp-server-misterfpga/current/run.sh` on a host
+in release mode (README, "Deployed on every merge"). The observations above don't depend on the
+confirmation, so they stand.
 
 ## 5. Games launched from the MiSTer's own menu
 

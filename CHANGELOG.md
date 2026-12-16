@@ -14,6 +14,7 @@
 ### Changed
 
 - First hardware run (run 1, 2026-12-16, a MiSTer Pi with Zaparoo Core 2.25.0): Z-LEGACY, Z-MEDIAID, Z-SCREENSHOT, M-INI-RENAME and M-CORENAME are verified on hardware, and M-SSH is verified with its claim corrected (`ssh-copy-id` alone isn't enough: MiSTer Linux ships `/root/.ssh` group-writable, and a Linux update removes the key). Ten more assumptions carry partial notes; launch timing, the return to the menu on screen, menu launches, NFC, backups, attract mode, Update All and the play tracker are still untried. The README's SSH setup now includes the `chmod`.
+- Run 1's record names the server commit that drove it (6a56989, an older plain install, without the confirmation for costly tools), which explains the `return_to_menu` that ran unconfirmed. The README now says to run `check`, `doctor` and `call` through `current/run.sh` on a host in release mode, since deploys never update the plain install's venv.
 - Both Alpine services start the server with `python -m misterfpga_mcp` from the venv beside `run.sh`, and use `/opt/mcp-server-misterfpga/current` when it exists (release mode). A plain `install.sh` install behaves as before.
 - A Cloudflare Access service token now gets 403 unless its client ID is in `MCP_ALLOWED_SERVICE_TOKENS`, and automated callers may use only the tiers in `MCP_AUTOMATION_TIERS` (default `read,power-off`).
 
