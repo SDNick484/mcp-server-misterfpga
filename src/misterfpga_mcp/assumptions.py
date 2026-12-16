@@ -1,4 +1,4 @@
-"""Every protocol detail this server relies on that hasn't been checked on a real MiSTer.
+"""Every protocol detail this server relies on, and whether it has been checked on a real MiSTer.
 
 Why a registry instead of comments (the siblings' pattern): a comment saying
 "unverified" is easy to miss and never goes away. Here each assumption has an
@@ -21,6 +21,9 @@ Confidence is about the *claim*, judged from its source:
   high   - documented by the project, or read directly in its source
   medium - inferred from its source or docs; plausible but indirect
   low    - our own guess; the simulator implements it but nothing confirms it
+
+Each hardware run is described once (RUN_1, ...) and every note from it cites that description.
+A note that starts "partial:" keeps its status: it says what was seen and what would finish it.
 """
 
 from __future__ import annotations
@@ -42,6 +45,12 @@ class Assumption:
     note: str = ""
 
 
+RUN_1 = (
+    "Run 1, 2026-12-16 UTC: a MiSTer Pi (MiSTer Linux release 260912, Zaparoo Core 2.25.0), driven with "
+    "check, doctor and call from the Alpine service on another LAN host; files and processes checked over "
+    "SSH from a third machine; nobody watched the TV"
+)
+
 ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption(
         "Z-ENDPOINT",
@@ -49,6 +58,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "the text 'ping' is answered with 'pong'.",
         "zaparoo-core docs/api/index.md (declared stable, additive changes only)",
         "high",
+        note=f"partial: {RUN_1}. JSON-RPC over ws://<host>:7497/api/v0.1 with string ids worked for every call. "
+        "The ping/pong exchange was not observed: run step 1 with check -v for 20 s or more.",
     ),
     Assumption(
         "Z-LEGACY",
@@ -57,6 +68,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "zaparoo-core pkg/api/permissions/permissions.go; cmd/mister sets no encryption default "
         "(cmd/linux, steamos and windows do)",
         "high",
+        "hardware-verified",
+        f"{RUN_1}. The server, on a different LAN host with no key or pairing, used plain ws:// for check, "
+        "doctor, search, launch, status, screenshot, stop and history, and the calls took effect on the "
+        "device (the screenshot file appeared under /media/fat/screenshots).",
     ),
     Assumption(
         "Z-LEGACY-CAPS",
@@ -64,6 +79,9 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "(grandfathered on MiSTer) screenshot; not device.status or update.*.",
         "zaparoo-core docs/api/methods.md, Access",
         "high",
+        note=f"partial: {RUN_1}. Answered without a key: run, stop, media, media.search, media.meta, "
+        "media.active, media.history, systems, launchers, screenshot. Not called: mappings, readers, tokens; "
+        "the refusal of device.status and update.* was not tried. Steps 2 and 10 finish it.",
     ),
     Assumption(
         "Z-RUN-WAITS",
@@ -71,12 +89,17 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "failures as error.data.category (media_not_found, launch_repair, busy, ...).",
         "zaparoo-core docs/api/methods.md, run",
         "high",
+        note=f"partial: {RUN_1}. One launch through run started the game, but nobody watched the screen or "
+        "kept the call's output, so when run returned was not seen. Step 4 with -v, watching the TV, finishes it.",
     ),
     Assumption(
         "Z-STOP-MENU",
         "stop returns a running FPGA core to the MiSTer menu.",
         "zaparoo-core pkg/api/methods/run.go (StopForMenu) -> platforms/mister ReturnToMenu -> LaunchMenu",
         "medium",
+        note=f"partial: {RUN_1}. return_to_menu sent stop and reported the MiSTer back in the menu with no "
+        "warning, so the server then read no active media from Zaparoo and MENU from /tmp/CORENAME. Only the "
+        "server's own readings: nobody saw the screen. Watching the TV during step 4 finishes it.",
     ),
     Assumption(
         "Z-MEDIAID",
@@ -84,6 +107,11 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "the library is reindexed.",
         "zaparoo-core docs/api/methods.md, media.meta ('opaque media database row ID')",
         "medium",
+        "hardware-verified",
+        f"{RUN_1}. search_games returned refs for two games; launch with one ref (mediaId 6006) started "
+        "that game: get_status showed it in now_playing with the same ref, and a screenshot taken nine "
+        "minutes later shows its title screen. The ids were used within an hour of indexing; validity "
+        "across a reindex was not tried.",
     ),
     Assumption(
         "Z-TRACKS-MENU",
@@ -104,6 +132,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "media.history and media.history.top include sessions of games launched from the MiSTer menu.",
         "zaparoo-core docs/api/methods.md, media.history (sessionSource active_media)",
         "medium",
+        note=f"partial: {RUN_1}. play_history listed a game launched through Zaparoo, with its play time. "
+        "The claim is about games launched from the MiSTer's own menu, which was not tried: step 5.",
     ),
     Assumption(
         "Z-SESSION-TIMES",
@@ -111,12 +141,20 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "instant (RFC 3339, the MiSTer's clock), within a minute; history's playTime is seconds played.",
         "zaparoo-core docs/api/methods.md, media.active and media.history (one session record behind both)",
         "medium",
+        note=f"partial: {RUN_1}. get_status showed started 05:01:44.847Z; play_history then showed "
+        "last_played 05:01:44Z and play_time_s 526, consistent with a stop just after the 05:10:28 "
+        "screenshot. But last_played is filled from lastPlayedAt or startedAt, and which one Zaparoo sent "
+        "wasn't kept. A doctor --dump capture (step 2) of media.history, or step 13, finishes it.",
     ),
     Assumption(
         "Z-SCREENSHOT",
         "screenshot returns {path, data (base64 PNG), size} on MiSTer and saves the file under /media/fat/screenshots.",
         "zaparoo-core docs/api/methods.md, screenshot",
         "high",
+        "hardware-verified",
+        f"{RUN_1}. take_screenshot returned saved_path /media/fat/screenshots/SNES/<time>-<game>.png and "
+        "an image built from the reply's data; the file, fetched separately over SSH, is a 940x720 PNG of "
+        "the running game. The size field was not inspected (the code doesn't use it).",
     ),
     Assumption(
         "Z-NFC",
@@ -137,6 +175,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "(case-insensitive, optional trailing * as a prefix wildcard); a line starting with + is an include.",
         "Main_MiSTer cfg.cpp ini_get_section()",
         "high",
+        note=f"partial: {RUN_1}. Only [MiSTer] was written (recents, log_file_entry); core sections, "
+        "wildcards and includes were not tried: step 7.",
     ),
     Assumption(
         "M-INI-KEYS",
@@ -144,6 +184,9 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "keys are case-insensitive and ';' starts a comment.",
         "Main_MiSTer cfg.cpp ini_vars[], ini_getline()",
         "high",
+        note=f"partial: {RUN_1}. set_ini accepted recents=1 and log_file_entry=1 and wrote them in place, "
+        "and the stock file's ';' comments survived. Whether MiSTer itself honors them was not observed: "
+        "step 7 (vscale_mode on an SNES game) finishes it.",
     ),
     Assumption(
         "M-INI-APPLY",
@@ -156,6 +199,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "Over SFTP, writing MiSTer.ini.tmp and renaming it over MiSTer.ini works on the SD card's filesystem.",
         "none; our guess (exFAT/FAT rename semantics through MiSTer Linux's SFTP server)",
         "low",
+        "hardware-verified",
+        f"{RUN_1}. Two set_ini writes to MiSTer.ini (exFAT, CRLF line endings) succeeded. Checked over SSH "
+        "afterwards: the file was complete (296 lines, all CRLF, comments intact), differed from its "
+        "backup in exactly the changed line, and no MiSTer.ini.tmp was left behind.",
     ),
     Assumption(
         "M-CMD",
@@ -168,6 +215,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "/tmp/CORENAME holds the running core's name, MENU in the menu.",
         "zaparoo-core pkg/platforms/mister/config (CoreNameFile, MenuCore)",
         "high",
+        "hardware-verified",
+        f"{RUN_1}. check and doctor read MENU with the MiSTer in its menu; get_status read SNES while an "
+        "SNES game ran (that game is in the screenshot taken at the same time). Not tried with an arcade "
+        "or computer core.",
     ),
     Assumption(
         "M-PATHS",
@@ -177,9 +228,18 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     ),
     Assumption(
         "M-SSH",
-        "MiSTer Linux accepts root SSH logins on port 22 with a key added by ssh-copy-id, and serves SFTP.",
-        "MiSTer Linux defaults (root password 1); Update All's own dev tooling uses ssh/scp as root",
+        "MiSTer Linux accepts root SSH logins on port 22 with a key in /root/.ssh/authorized_keys, and serves "
+        "SFTP. The stock image ships /root/.ssh group-writable, which sshd's StrictModes rejects, so the "
+        "directory needs chmod 700 after ssh-copy-id; and a Linux update replaces /root, removing the key.",
+        "MiSTer Linux defaults (root password 1); Update All's own dev tooling uses ssh/scp as root; "
+        "observed on hardware (run 1)",
         "medium",
+        "hardware-verified",
+        f"{RUN_1}. Claim corrected from 'with a key added by ssh-copy-id': after ssh-copy-id the key was "
+        "refused (/root/.ssh was drwxrwxr-x) until chmod 700 /root/.ssh. Two Linux updates (to 261203, then "
+        "260912) each removed authorized_keys; after the first, /root/.ssh was back to 775 (after the second, a "
+        "boot script had already restored the key and mode). With the mode fixed, check and "
+        "doctor logged in with the service's key and set_ini wrote over SFTP. See issue #27.",
     ),
     Assumption(
         "S-ACTIVE",
@@ -200,6 +260,9 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "Update All may reboot the MiSTer when it finishes (autoreboot defaults to true).",
         "Update_All_MiSTer src/update_all/config.py",
         "high",
+        note=f"partial: {RUN_1}. Update All's saved settings showed autoreboot: true (the default), and the "
+        "Downloader it drives rebooted the MiSTer after installing a Linux image. Update All's own run was "
+        "interrupted, so its reboot was not seen, and run_update was not called: step 11.",
     ),
     Assumption(
         "H-SS1",

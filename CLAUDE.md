@@ -123,7 +123,10 @@ software/systems engineer: be technical and concrete, with specific examples.
 
 ## Status
 
-Verified against the simulator only. HARDWARE_VALIDATION.md is the checklist. Phase 2, the
+One partial hardware run (run 1, 2026-12-16, a MiSTer Pi): six assumptions are `hardware-verified`
+(Z-LEGACY, Z-MEDIAID, Z-SCREENSHOT, M-INI-RENAME, M-CORENAME, M-SSH with a corrected claim), several
+more carry "partial:" notes, and everything else is still simulator-only; `assumptions.py` is the truth.
+HARDWARE_VALIDATION.md is the checklist, with each run recorded under its steps. Phase 2, the
 `track` play tracker (DESIGN §10), is built; attract-mode (SAM) detection is not yet: SAM's demo
 games are logged like real play until it is.
 

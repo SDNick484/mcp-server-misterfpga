@@ -1,9 +1,13 @@
 # Hardware validation (MiSTer FPGA)
 
-Everything in this repo has been verified **against the simulator only**. This is the checklist
-for the first session with real MiSTers. The steps are ordered so each depends only on the ones
-before it, and each names the assumptions it confirms (ids from
+This is the checklist for sessions with real MiSTers. The steps are ordered so each depends only on
+the ones before it, and each names the assumptions it confirms (ids from
 `src/misterfpga_mcp/assumptions.py`, sources in [docs/DESIGN.md](docs/DESIGN.md) §9).
+
+**Runs so far.** Run 1 (2026-12-16, a MiSTer Pi, MiSTer Linux release 260912, Zaparoo Core 2.25.0)
+covered parts of steps 1, 3, 4, 5 and 7, driven with `check`, `doctor` and `call` from the Alpine
+service on another host, with nobody watching the TV. What it saw is recorded under each step, and
+`assumptions.py` has the notes. Steps 2, 6 and 8 to 13 have not run.
 
 Plan on about an hour for the first MiSTer and twenty minutes for the second. Steps 1 to 6 are
 the core; 7 to 11 each cover one feature and can wait.
@@ -11,8 +15,16 @@ the core; 7 to 11 each cover one feature and can wait.
 ## Before you start
 
 - Zaparoo Core installed and running as a service on each MiSTer (README, "Set up your MiSTer").
-- An SSH key copied to each (`ssh-copy-id -i ~/.ssh/mister_ed25519.pub root@<ip>`; password `1`).
+- An SSH key copied to each (`ssh-copy-id -i ~/.ssh/mister_ed25519.pub root@<ip>`; password `1`),
+  then `ssh root@<ip> 'chmod 700 /root/.ssh'`. MiSTer Linux ships that directory group-writable, and
+  sshd ignores the key until it isn't (run 1). A MiSTer Linux update removes the key again.
 - The MiSTer's TV in view.
+- Seen in run 1, before the server was involved: with no `MiSTer.ini`, MiSTer picks the display's
+  native mode from its EDID, and through an AV receiver to a 4K TV that gave no picture; setting
+  `video_mode=0` (720p60) fixed it. And during long Downloader runs the MiSTer Pi's Ethernet stopped
+  receiving (sent packets kept counting, received ones froze, no kernel message) until a power cycle;
+  `downloader_threads_limit = 2` in `downloader.ini` avoided it on the next run. If the MiSTer stops
+  answering mid-session, check that before blaming a step.
 - On the machine that will run the server:
 
 ```sh
@@ -46,6 +58,11 @@ pairing.
 - If it says "connection refused": Zaparoo isn't running. If it says the handshake failed, compare
   the API path with Zaparoo's docs.
 
+**Run 1 (2026-12-16, MiSTer Pi, Zaparoo Core 2.25.0):** `check` printed `Zaparoo Core 2.25.0: ok`
+from another LAN host with no key, and every later call worked over the same plain `ws://` session:
+**Z-LEGACY** verified. `-v` was not used, so the `ping`/`pong` part of **Z-ENDPOINT** was not seen
+(partial note in the registry).
+
 ## 2. Read-only answers, recorded
 
 ```sh
@@ -69,6 +86,15 @@ Compare the fingerprint with `ssh-keyscan <ip> | ssh-keygen -lf -`, then answer 
 
 - Confirms **M-SSH**, **M-CORENAME** (`MENU` while in the menu).
 - `call get_status` should now show `core`, `attract_mode` and `free_space_mb`.
+- The fingerprints may differ in key type: `check` (asyncssh) negotiated the **RSA** host key on
+  run 1, while OpenSSH elsewhere had the Ed25519 one. Compare like with like:
+  `ssh-keyscan -t rsa <ip> | ssh-keygen -lf -`.
+
+**Run 1 (2026-12-16, MiSTer Pi):** `ssh-copy-id` alone left the key refused until
+`chmod 700 /root/.ssh` (see "Before you start"); then `check --ssh` pinned the RSA host key and
+logged in, `running core: MENU`. `get_status` showed `core`, `attract_mode: false` and
+`free_space_mb`. **M-SSH** verified with its claim corrected; **M-CORENAME** verified (it also read
+`SNES` during step 4).
 
 ## 4. Launch, status, back to the menu
 
@@ -87,6 +113,19 @@ confirmed it). `get_status` should show the game in `now_playing` and its core i
   reply arrives after the game is up), **Z-STOP-MENU**.
 - Also try `call launch game="Office/999999"`: expect "search again" (`media_not_found`).
 
+**Run 1 (2026-12-16, MiSTer Pi):** `search_games` found the game inside a zip on an NFS-mounted
+folder (`SNES/NAS/<game>.zip/<game>.sfc`). `launch` by its ref started it (its output wasn't kept);
+`get_status` then showed it in `now_playing` with the same ref and `core: SNES`, and a screenshot
+showed its title screen: **Z-MEDIAID** verified. A second `launch` while it ran was refused, naming
+`return_to_menu` and warning about unsaved progress. `return_to_menu` reported the MiSTer back in the
+menu with no warning. Nobody watched the TV, so **Z-RUN-WAITS** and **Z-STOP-MENU** stay unchecked
+(partial notes). Not tried: `-v`, and the `Office/999999` refusal.
+
+Seen once, not explained: `return_to_menu` was one of eight `call` lines pasted together, and the
+person doesn't recall its confirmation prompt, yet it ran. Replaying a costly call followed by more
+pasted lines under BusyBox `ash` and bash, the next pasted line was read as the answer and the call
+was refused, every time. Next time, type costly calls one at a time and watch for the prompt.
+
 ## 5. Games launched from the MiSTer's own menu
 
 Turn on `recents=1` and `log_file_entry=1` if doctor warned about them (step 7 shows how with
@@ -99,6 +138,13 @@ running.
   `media.started`/`media.stopped` arrive with the documented fields.
 - The screenshot comes back as an image, and the file is in `/media/fat/screenshots`. That
   confirms **Z-SCREENSHOT** and the rest of **Z-LEGACY-CAPS**.
+
+**Run 1 (2026-12-16, MiSTer Pi):** only the screenshot part, and for a game launched through
+Zaparoo (step 4), not from the menu. `take_screenshot` returned
+`/media/fat/screenshots/SNES/<time>-<game>.png`; the file, fetched separately over SSH, shows the
+running game: **Z-SCREENSHOT** verified. `play_history` listed that game with `play_time_s: 526`,
+which is not a menu launch, so **Z-HISTORY**, **Z-SESSION-TIMES** and **Z-LEGACY-CAPS** got partial
+notes only. Not run: a menu launch, `serve -v`, so **Z-TRACKS-MENU** and **Z-NOTIFY** are untouched.
 
 ## 6. Without Zaparoo: the menu over SSH
 
@@ -123,6 +169,13 @@ exists and that your comments survived.
 - Confirms **M-INI-SECTIONS**, **M-INI-KEYS**, **M-INI-APPLY** (the change shows up only after
   the core loads), and **M-INI-RENAME** (no `MiSTer.ini.tmp` left behind; the file is complete).
 - Undo it with `value=null`.
+
+**Run 1 (2026-12-16, MiSTer Pi):** not the `vscale_mode` test; instead the two settings doctor asked
+for, in `[MiSTer]`: `set_ini key=recents value=1 dry_run=true` showed the diff, then `recents` and
+`log_file_entry` were set, each with its own `MiSTer.ini.<time>.bak`. Over SSH afterwards: the file
+kept its CRLF line endings on all 296 lines and its comments, each write changed exactly one line, and
+no `MiSTer.ini.tmp` was left: **M-INI-RENAME** verified; **M-INI-KEYS** and **M-INI-SECTIONS** got
+partial notes. `get_ini`, a core section and `M-INI-APPLY`'s core load were not tried.
 
 ## 8. Save backups
 
