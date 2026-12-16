@@ -47,7 +47,7 @@ class Assumption:
 
 RUN_1 = (
     "Run 1, 2026-12-16 UTC: a MiSTer Pi (MiSTer Linux release 260912, Zaparoo Core 2.25.0), driven with "
-    "check, doctor and call from the Alpine service on another LAN host; files and processes checked over "
+    "check, doctor and call (server commit 6a56989) from the Alpine service's host; files and processes checked over "
     "SSH from a third machine; nobody watched the TV"
 )
 
