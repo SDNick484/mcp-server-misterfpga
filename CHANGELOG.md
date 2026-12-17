@@ -17,6 +17,7 @@
 - Run 1's record names the server commit that drove it (6a56989, an older plain install, without the confirmation for costly tools), which explains the `return_to_menu` that ran unconfirmed. The README now says to run `check`, `doctor` and `call` through `current/run.sh` on a host in release mode, since deploys never update the plain install's venv.
 - Both Alpine services start the server with `python -m misterfpga_mcp` from the venv beside `run.sh`, and use `/opt/mcp-server-misterfpga/current` when it exists (release mode). A plain `install.sh` install behaves as before.
 - A Cloudflare Access service token now gets 403 unless its client ID is in `MCP_ALLOWED_SERVICE_TOKENS`, and automated callers may use only the tiers in `MCP_AUTOMATION_TIERS` (default `read,power-off`).
+- The `dev` extra pins `ruff==0.17.8` and `mypy==2.5.0` exactly (were `>=0.6` and `>=1.11`), so a new linter release arrives as its own Dependabot PR instead of failing an unrelated one (mypy 2.5.0 reported an error in a file no open PR touched).
 
 ## [0.1.0]
 
