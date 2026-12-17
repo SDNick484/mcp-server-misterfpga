@@ -49,6 +49,14 @@
    "categories": [
     "Computer"
    ]
+  },
+  {
+   "id": "Atari2600",
+   "name": "Atari 2600",
+   "category": "Console",
+   "categories": [
+    "Console"
+   ]
   }
  ],
  "launchers": [
