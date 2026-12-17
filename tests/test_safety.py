@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import asyncssh
@@ -15,11 +16,11 @@ import pytest
 from misterfpga_mcp.config import SshSettings
 from misterfpga_mcp.errors import MisterError, Unavailable
 from misterfpga_mcp.ratelimit import TokenBucket
-from misterfpga_mcp.ssh import Command, MisterShell, check_path
+from misterfpga_mcp.ssh import Command, MisterShell, check_path, key_type, keyscan_type
 from misterfpga_mcp.zaparoo import ALLOWED_METHODS
 
 from . import test_tools
-from .conftest import error, office, ok
+from .conftest import connect, error, office, ok
 
 pytestmark = pytest.mark.anyio
 
@@ -124,6 +125,19 @@ def test_sftp_paths_inside_the_policy(path, purpose):
     assert check_path(path, purpose) == path
 
 
+@pytest.mark.parametrize(
+    ("line", "kind", "scan"),
+    [
+        ("ssh-ed25519 AAAA", "ssh-ed25519", "ed25519"),
+        ("ssh-rsa AAAA comment", "ssh-rsa", "rsa"),
+        ("ecdsa-sha2-nistp256 AAAA", "ecdsa-sha2-nistp256", "ecdsa"),
+        ("ssh-dss AAAA", "ssh-dss", "dsa"),
+    ],
+)
+def test_host_key_types_map_to_ssh_keyscan_names(line, kind, scan):
+    assert key_type(line) == kind and keyscan_type(line) == scan
+
+
 async def test_a_changed_host_key_is_refused(configured):
     m = office(configured)
     wrong = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh").decode()
@@ -148,8 +162,30 @@ async def test_a_key_the_mister_doesnt_know_is_refused(configured, tmp_path: Pat
     shell = MisterShell(
         "Office", m.address, SshSettings(port=m.ssh.port, key=str(stranger), host_key=m.ssh.public_host_key)
     )
-    with pytest.raises(Unavailable, match="refused the SSH key"):
+    with pytest.raises(Unavailable, match="refused the SSH key") as refused:
         await shell.run(Command.CORENAME)
+    # Both causes seen on a stock MiSTer (issue #27), each with its fix.
+    msg = str(refused.value)
+    assert "group-writable" in msg and "chmod 700 /root/.ssh" in msg
+    assert "Linux update removed the key" in msg and f"ssh-copy-id -i {tmp_path / 'stranger'}.pub" in msg
+
+
+async def test_a_refused_key_shows_up_as_a_limitation_in_get_status(configured, tmp_path: Path):
+    stranger = tmp_path / "stranger"
+    asyncssh.generate_private_key("ssh-ed25519").write_private_key(str(stranger))
+    data = json.loads((tmp_path / "config" / "config.json").read_text())
+    for h in data["hosts"]:
+        h["ssh"]["key"] = str(stranger)
+    (tmp_path / "config" / "config.json").write_text(json.dumps(data))
+    c = await connect()  # after the config edit: the server reads config.json when it starts
+    try:
+        status = ok(await c.call_tool("mister_get_status", {"host": "Office"}))["hosts"][0]
+    finally:
+        await c.__aexit__(None, None, None)
+    assert status["ssh"]["connected"] is False
+    assert "chmod 700 /root/.ssh" in status["ssh"]["detail"]
+    assert any("refused the SSH key" in x and "chmod 700 /root/.ssh" in x for x in status["limitations"])
+    assert "ini_read" not in status["capabilities"]
 
 
 async def test_runaway_launches_are_refused_whole(mcp_client, configured):

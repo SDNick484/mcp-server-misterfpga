@@ -236,6 +236,18 @@ configured, run `call search_games query=<a game on both>`. It should come back 
 refs. `call launch system=SNES` without `host` should be refused, naming both.
 
 - Confirms **H-SS1**.
+- Compare the SSH host keys of the two MiSTers, by type: run
+  `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on each (over SSH or on the console), and the
+  same for `ssh_host_rsa_key.pub`; also note the files' dates and comments (run 1's MiSTer Pi had
+  2016-12-31 and `root@de10-nano`). What the result means for DESIGN §8:
+  - **Identical fingerprints**: the host keys ship in the public image, so they are the same on every
+    MiSTer. Pinning then only catches the wrong device answering at an address, not deliberate
+    impersonation on the LAN. Record it, and leave the design question (unique host keys per MiSTer) to
+    issue #27.
+  - **Different fingerprints**: the keys are per device after all (generated on first boot or by the
+    image's maker). Pinning is worth more than DESIGN §8 says; correct that paragraph and README's note.
+  - Same on the Ed25519 key but different on RSA, or the reverse: record which; pin the type `check`
+    shows and say so in §8.
 
 ## 13. Play tracking in Home Assistant
 

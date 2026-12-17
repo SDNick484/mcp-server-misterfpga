@@ -441,8 +441,22 @@ games".
     (TOFU); a changed key is refused.
   - Key authentication only. MiSTer's stock password (`1`) is never stored;
     HARDWARE_VALIDATION.md covers `ssh-copy-id` and the `chmod 700 /root/.ssh` it needs on MiSTer.
-  - Pinning catches the wrong device answering, but MiSTer's stock host keys are probably the same
-    on every MiSTer (issue #27), and a stock MiSTer also accepts root password `1` over SSH and FTP.
+  - What pinning protects. On the one MiSTer examined (hardware run 1), every host key is dated
+    2016-12-31 with the comment `root@de10-nano` and survived two Linux image replacements, so
+    they very likely ship in the public image and are the same on every MiSTer. That is not yet
+    confirmed on a second device (HARDWARE_VALIDATION.md step 12 compares them). If it holds,
+    anyone can hold the same host keys, so pinning still catches the wrong device answering at an
+    address (a reused IP, the wrong unit) but not deliberate
+    impersonation by someone on the LAN. In proportion: a stock MiSTer also accepts root with
+    the default password `1` over SSH and FTP, so the host key is not the weakest link there.
+    Giving each MiSTer its own host keys is an open question, tracked in issue #27; nothing here
+    designs or ships it.
+  - The host key `check --ssh` shows is the type asyncssh negotiated (RSA on run 1), which can
+    differ from the one OpenSSH picks (Ed25519), so `check` prints the type and the matching
+    `ssh-keyscan -t <type>` line. The pin is one key of that type; the others are not pinned.
+  - A refused key has two known causes on a stock MiSTer: `/root/.ssh` is group-writable (sshd
+    ignores the key), or a MiSTer Linux update removed `authorized_keys` and reset the mode. The
+    error, `get_status` limitations and `doctor` all say both, with the fix for each.
 - **Zaparoo methods are allow-listed.**
   - The client can only send: `version`, `media`, `media.search`, `media.meta`, `media.active`,
     `media.history`, `media.history.top`, `systems`, `launchers`, `run`, `stop`, `screenshot`,
