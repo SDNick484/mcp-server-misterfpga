@@ -38,7 +38,9 @@ Zaparoo isn't on a MiSTer by default. From Zaparoo's
    build its media database (that's what `search_games` searches).
 4. For accurate tracking of games launched from the MiSTer's own menu, Zaparoo asks for
    `recents=1` and `log_file_entry=1` in `[MiSTer]` of `MiSTer.ini`. Once SSH works (below),
-   `set_ini` can do it; `doctor` tells you when they're off.
+   `set_ini` can do it; `doctor` tells you when they're off. `doctor` also notes when `[MiSTer]` sets
+   no `video_mode` (or there's no `MiSTer.ini`): MiSTer then picks the display's EDID mode, which gave
+   no picture through an AV receiver to a 4K TV once. It's a hint, a warning that doesn't fail `doctor`.
 
 This server talks to Zaparoo without a key or pairing: on MiSTer, Zaparoo admits unauthenticated
 clients from the LAN (`Z-LEGACY` below). Don't configure a Zaparoo API key for it: once any key is
