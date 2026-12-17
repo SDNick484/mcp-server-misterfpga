@@ -143,6 +143,9 @@ async def test_check_pins_the_ssh_host_key_and_saves_the_model(sim, tmp_path):
     )  # fmt: skip
     assert code == 0, out + err
     assert "Zaparoo Core 2.20.0: ok" in out and "SSH host key: SHA256:" in out and "SSH login as root: ok" in out
+    # The key type goes with the fingerprint, and the compare line names that type (the simulator has only Ed25519).
+    assert "(ssh-ed25519)" in out
+    assert f"ssh-keyscan -t ed25519 -p {m.ssh.port} {m.address} | ssh-keygen -lf -" in out
     saved = json.loads((tmp_path / "config" / "config.json").read_text())["hosts"][0]
     assert saved["name"] == "Family Room" and saved["model"] == "SuperStation One"
     assert saved["ssh"]["host_key"] == m.ssh.public_host_key

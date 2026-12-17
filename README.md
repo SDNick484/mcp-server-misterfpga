@@ -57,7 +57,14 @@ ssh root@<mister-ip> 'chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_ke
 ```
 
 The `chmod` matters: MiSTer Linux ships `/root/.ssh` group-writable, and sshd ignores the key until it
-isn't. A MiSTer Linux update replaces `/root`, so the key has to be added again after one (issue #27).
+isn't.
+
+**After a MiSTer Linux update, SSH stops working** until you put the key back: the update removes
+`authorized_keys` and makes `/root/.ssh` group-writable again (issue #27). Everything that needs SSH
+fails (MiSTer.ini, save backups, the running core, attract mode); Zaparoo-only tools keep working.
+`get_status` lists it under that MiSTer's `limitations` (and `doctor` shows it under `ssh`) as "refused the
+SSH key". Fix it by repeating the two commands above (`ssh-copy-id`, then the `chmod`). The pinned host key
+survives an update, so no new `check` is needed.
 
 SSH is optional per MiSTer; without it, `get_status` lists what's unavailable.
 
@@ -68,10 +75,23 @@ mcp-server-misterfpga check --host <mister-ip> --name "Family Room" --model "Sup
     --ssh --ssh-key ~/.ssh/mister_ed25519
 ```
 
-`check` confirms Zaparoo answers, shows the MiSTer's SSH host key fingerprint and **pins** it once
-you say yes, tests the login, and saves the MiSTer to `config.json`. Name MiSTers by where they
+`check` confirms Zaparoo answers, shows the MiSTer's SSH host key fingerprint with its key type and
+**pins** it once you say yes, tests the login, and saves the MiSTer to `config.json`. Name MiSTers by where they
 are; `--model` says what each one is (a MiSTer Pi, a SuperStation One, a DE10-Nano), because
-nothing on the network says so reliably. Then:
+nothing on the network says so reliably. A MiSTer has a host key of each type (RSA, Ed25519, and so on), each with its own fingerprint, and the
+server's SSH library may negotiate a different one from your `ssh`. To check what `check` showed, ask for
+the same type it printed, which it also prints with the type filled in:
+
+```sh
+ssh-keyscan -t rsa <mister-ip> | ssh-keygen -lf -       # or: -t ed25519, -t ecdsa
+```
+
+Pinning catches the wrong device answering at an address. It does not stop someone on your LAN who
+deliberately impersonates a MiSTer: the host keys on a stock MiSTer very likely come with the public Linux
+image and are the same on every MiSTer (seen on one device so far; DESIGN §8, issue #27). A stock MiSTer
+also accepts root with the password `1` over SSH and FTP, so keep it on a network you trust.
+
+Then:
 
 ```sh
 mcp-server-misterfpga doctor

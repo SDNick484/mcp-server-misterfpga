@@ -65,7 +65,7 @@ def _confirm(question: str, assume_yes: bool) -> bool:
 
 async def _cmd_check(args: argparse.Namespace) -> int:
     from .host import MisterHost
-    from .ssh import Command, MisterShell, fingerprint, read_host_key
+    from .ssh import Command, MisterShell, fingerprint, key_type, keyscan_type, read_host_key
 
     if (why := host_problem(args.host)) is not None:
         print(why, file=sys.stderr)
@@ -98,7 +98,12 @@ async def _cmd_check(args: argparse.Namespace) -> int:
         except (OSError, MisterError, TimeoutError) as exc:
             print(f"  SSH: can't reach port {args.ssh_port}: {exc}", file=sys.stderr)
             return 1
-        print(f"  SSH host key: {fingerprint(offered)}")
+        print(f"  SSH host key: {fingerprint(offered)} ({key_type(offered)})")
+        port_flag = f" -p {args.ssh_port}" if args.ssh_port != 22 else ""
+        print(
+            f"  Compare like with like (a MiSTer has several host keys, one per type): "
+            f"ssh-keyscan -t {keyscan_type(offered)}{port_flag} {args.host} | ssh-keygen -lf -"
+        )
         if pinned and pinned.split()[:2] != offered.split()[:2]:
             print(
                 "  This is NOT the host key pinned in config.json. If you reflashed this MiSTer, remove ssh.host_key "

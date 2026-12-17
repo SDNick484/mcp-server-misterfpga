@@ -104,6 +104,21 @@ def fingerprint(public_key: str) -> str:
     return str(asyncssh.import_public_key(public_key).get_fingerprint("sha256"))
 
 
+# OpenSSH key type -> the name `ssh-keyscan -t` and /etc/ssh/ssh_host_<name>_key.pub use.
+_KEYSCAN_NAMES = {"ssh-rsa": "rsa", "ssh-ed25519": "ed25519", "ssh-dss": "dsa"}
+
+
+def key_type(public_key: str) -> str:
+    """The type of an OpenSSH public key line, as OpenSSH names it: ssh-ed25519, ssh-rsa, ecdsa-sha2-nistp256."""
+    return public_key.split()[0]
+
+
+def keyscan_type(public_key: str) -> str:
+    """The same type under the name ssh-keyscan -t takes (rsa, ed25519, ecdsa, dsa)."""
+    kind = key_type(public_key)
+    return _KEYSCAN_NAMES.get(kind) or ("ecdsa" if kind.startswith("ecdsa-") else kind)
+
+
 class MisterShell:
     """One MiSTer's SSH connection: opened on first use, reopened after a failure."""
 
@@ -156,10 +171,13 @@ class MisterShell:
                 "may be answering at this address."
             )
         except asyncssh.PermissionDenied:
+            # Two causes seen on a stock MiSTer (issue #27); asyncssh can't tell them apart, and neither can we.
             self.error = (
-                f"{self.label} refused the SSH key for {self.settings.user}. Run "
-                f"ssh-copy-id -i {self.settings.key}.pub {self.settings.user}@{self.host} (MiSTer's stock password "
-                "is 1)."
+                f"{self.label} refused the SSH key for {self.settings.user}. Two causes on a stock MiSTer: "
+                "/root/.ssh is group-writable, so sshd ignores the key (fix: "
+                f"ssh {self.settings.user}@{self.host} 'chmod 700 /root/.ssh', MiSTer's stock password is 1); or a "
+                "MiSTer Linux update removed the key (fix: "
+                f"ssh-copy-id -i {self.settings.key}.pub {self.settings.user}@{self.host}, then the same chmod)."
             )
         except (OSError, asyncssh.Error, TimeoutError) as exc:
             self.error = f"Can't reach {self.label} over SSH: {exc.__class__.__name__}: {exc}"
