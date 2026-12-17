@@ -400,7 +400,9 @@ From then on, run `check`, `doctor` and `call` by hand through the release too, 
 `su -s /bin/sh mcp-mister -c '/opt/mcp-server-misterfpga/current/run.sh doctor'`. The plain install's
 `/opt/mcp-server-misterfpga/venv` stays behind as the fallback, at whatever `install.sh` last put there,
 and deploys never update it: a command run from it is older code than the service, and may lack
-checks the service has (the confirmation for costly tools, for one).
+checks the service has (the confirmation for costly tools, for one). Once a release runs, you can remove
+the plain install's `venv` and `run.sh` from `/opt/mcp-server-misterfpga` (never `releases` or
+`current`): without them, a host that loses `current` fails to start instead of running that old code.
 
 `doctor`, `call` and `--version` now say which build answers: `doctor` starts with an `install` line (version
 and commit, or "commit unknown"), `--version` adds the commit when the `COMMIT` file names one

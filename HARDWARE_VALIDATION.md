@@ -127,7 +127,9 @@ lines and then again typed alone with a game running. The `call` commands came f
 plain-install venv (commit 6a56989), which predates the confirmation for costly tools; the service
 itself ran a release with it. Run `call` through `/opt/mcp-server-misterfpga/current/run.sh` on a host
 in release mode (README, "Deployed on every merge"). The observations above don't depend on the
-confirmation, so they stand.
+confirmation, so they stand. Re-tested the same day from the release, typed alone with the MiSTer in
+the menu: `call return_to_menu` asked `Type yes to run it:`, and `n` ended it with "Not confirmed;
+nothing was done".
 
 ## 5. Games launched from the MiSTer's own menu
 
