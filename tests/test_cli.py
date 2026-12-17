@@ -125,7 +125,8 @@ async def test_doctor_hints_when_no_video_mode_is_set(configured, tmp_path, ini,
         path.write_text(ini)
     code, out, err = await run("doctor", "--json", "--host", "Office", env_dir=tmp_path / "config")
     assert code == 0, out + err  # a warn never fails doctor's exit code
-    steps = {s["check"]: s for s in json.loads(out)[0]["steps"]}
+    (office_report,) = (r for r in json.loads(out) if r["host"] == "Office")  # (install) comes first
+    steps = {s["check"]: s for s in office_report["steps"]}
     assert steps["video mode"]["level"] == level and detail in steps["video mode"]["detail"]
     if level == "warn":
         assert "set_ini key=video_mode value=0 (720p60)" in steps["video mode"]["fix"]

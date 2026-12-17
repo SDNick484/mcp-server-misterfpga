@@ -402,6 +402,12 @@ From then on, run `check`, `doctor` and `call` by hand through the release too, 
 and deploys never update it: a command run from it is older code than the service, and may lack
 checks the service has (the confirmation for costly tools, for one).
 
+`doctor`, `call` and `--version` now say which build answers: `doctor` starts with an `install` line (version
+and commit, or "commit unknown"), `--version` adds the commit when the `COMMIT` file names one
+(`mcp-server-misterfpga 0.1.0 (abc1234)`), and when the command runs from the plain install's `venv` beside a
+`current` release, `doctor` warns (with the fix) and `call` prints the same warning on stderr, before the call
+runs and without touching its JSON on stdout. `serve` and `track` do not warn: the init scripts already pick the release.
+
 The CI `release` job (`deploy/release/rehearse.sh`) runs that adoption with the real deployer in an
 `alpine:3.24` container, then a deploy of a second commit, and a deploy of a commit that cannot start,
 which must end with the previous release running again, both services included.
