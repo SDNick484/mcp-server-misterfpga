@@ -165,6 +165,20 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                 )
             else:
                 r.add("ssh", "tracking settings", "ok", "recents=1 and log_file_entry=1")
+            # IniFile lower-cases keys, so this matches VIDEO_MODE or Video_Mode too. A missing MiSTer.ini
+            # reaches here as an empty [MiSTer], which is the same answer: no mode is set.
+            video = main.get("video_mode", "").strip()
+            if video:
+                r.add("ssh", "video mode", "ok", f"video_mode={video} in [MiSTer]")
+            else:
+                r.add(
+                    "ssh",
+                    "video mode",
+                    "warn",
+                    "MiSTer.ini sets no video_mode, so MiSTer picks the display's preferred mode from its EDID. "
+                    "On one setup (an AV receiver to a 4K TV) that gave no picture. On most setups nothing is wrong.",
+                    "If the screen stays black: set_ini key=video_mode value=0 (720p60).",
+                )
         except MisterError as exc:
             r.add("ssh", "login", "fail", str(exc))
         finally:

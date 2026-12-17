@@ -10,6 +10,7 @@
 - `mister_search_games` returns a `note` when nothing matched: what was searched and what to try next.
 - `GET /misterfpga/mcp/healthz`, the health check under the MCP path (the only one a tunnel routing `misterfpga/*` reaches), and both health routes report the installed `commit` and `repo` from `/opt/mcp-server-misterfpga/COMMIT`, which `deploy/alpine/install.sh` now writes (pinning the default source to `main`'s current commit first). `remote.py` and the new `deploy/alpine/commit.sh` synced from mcp-server-shared a48209b; the install needs `git`.
 - Per-tool authorization (shared `remote.py`, synced from mcp-server-shared): every tool now has an authorization tier (read, everyday or costly). The costly ones, `mister_return_to_menu`, `mister_set_ini`, `mister_run_update` and `mister_write_nfc_card`, ask the person for confirmation before each call and are refused where the app can't show the prompt (today everything but the Claude Code CLI). `call` asks on the terminal.
+- `doctor` warns, without failing, when `[MiSTer]` in `MiSTer.ini` sets no `video_mode` (or there is no `MiSTer.ini`): MiSTer then picks the display's preferred mode from its EDID, which gave no picture through an AV receiver to a 4K TV in run 1. The hint names the fix, `set_ini key=video_mode value=0` (720p60), and says most setups need nothing.
 
 ### Changed
 

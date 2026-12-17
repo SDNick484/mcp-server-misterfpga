@@ -13,8 +13,9 @@ import pytest
 
 from misterfpga_mcp import cli
 from misterfpga_mcp.cli import normalize
+from misterfpga_mcp.sim.fake_mister import sd_path
 
-from .conftest import family
+from .conftest import family, office
 from .test_tools import TOOL_NAMES
 
 pytestmark = pytest.mark.anyio
@@ -103,6 +104,31 @@ async def test_doctor_reports_each_layer(configured, tmp_path):
     assert reports["Office"][("backups", "backup_dir")] == "ok"
     recorded = json.loads((dump / "office.json").read_text())
     assert recorded["version"]["platform"] == "mister" and "media.search" in recorded
+
+
+@needs_exe
+@pytest.mark.parametrize(
+    ("ini", "level", "detail"),
+    [
+        ("[MiSTer]\nvideo_mode=0\n", "ok", "video_mode=0 in [MiSTer]"),
+        ("[MiSTer]\nVIDEO_MODE=0\n", "ok", "video_mode=0 in [MiSTer]"),  # keys are case-insensitive
+        ("[MiSTer]\nvscale_mode=0\n", "warn", "sets no video_mode"),
+        ("[SNES]\nvideo_mode=8\n", "warn", "sets no video_mode"),  # video_mode in another section doesn't count
+        (None, "warn", "sets no video_mode"),  # no MiSTer.ini at all
+    ],
+)
+async def test_doctor_hints_when_no_video_mode_is_set(configured, tmp_path, ini, level, detail):
+    path = sd_path(office(configured).device, "/media/fat/MiSTer.ini")
+    if ini is None:
+        path.unlink()
+    else:
+        path.write_text(ini)
+    code, out, err = await run("doctor", "--json", "--host", "Office", env_dir=tmp_path / "config")
+    assert code == 0, out + err  # a warn never fails doctor's exit code
+    steps = {s["check"]: s for s in json.loads(out)[0]["steps"]}
+    assert steps["video mode"]["level"] == level and detail in steps["video mode"]["detail"]
+    if level == "warn":
+        assert "set_ini key=video_mode value=0 (720p60)" in steps["video mode"]["fix"]
 
 
 @needs_exe

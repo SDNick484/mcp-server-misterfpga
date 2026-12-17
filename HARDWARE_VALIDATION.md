@@ -22,7 +22,7 @@ the core; 7 to 11 each cover one feature and can wait.
 - The MiSTer's TV in view.
 - Seen in run 1, before the server was involved: with no `MiSTer.ini`, MiSTer picks the display's
   native mode from its EDID, and through an AV receiver to a 4K TV that gave no picture; setting
-  `video_mode=0` (720p60) fixed it. And during long Downloader runs the MiSTer Pi's Ethernet stopped
+  `video_mode=0` (720p60) fixed it; `doctor` now warns when `MiSTer.ini` sets no `video_mode`. And during long Downloader runs the MiSTer Pi's Ethernet stopped
   receiving (sent packets kept counting, received ones froze, no kernel message) until a power cycle;
   `downloader_threads_limit = 2` in `downloader.ini` avoided it on the next run. If the MiSTer stops
   answering mid-session, check that before blaming a step.
