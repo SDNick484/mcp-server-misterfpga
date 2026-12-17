@@ -249,10 +249,15 @@ class Status(TypedDict):
     hosts: list[HostStatus]
 ```
 
-**`list_systems(host?)`** `_READ`
+**`list_systems(host?, include_empty=false)`** `_READ`
 
-Systems that have a launchable core, with `media_count` and `core` (e.g. `_Console/SNES`). It
+Systems with games, with `games` and `core` (e.g. `_Console/SNES`, or null when no core runs it). It
 comes from Zaparoo `systems` plus `launchers`, keeping launchers with `backend == "mister_core"`.
+A real MiSTer reports about 175 systems (run 1), most of them empty, so the list is trimmed: systems with
+no games and no core are always dropped (nothing can search or launch them), and systems with a core but
+no games (bare cores that `launch(system=...)` opens) only appear with `include_empty=true`. A system
+whose count Zaparoo did not give is kept. `hidden` has one entry per MiSTer that had something left out
+(`no_games`, `unusable`), so the model knows more exist and how to ask.
 
 **`search_games(query, system?, host?, limit=20)`** `_READ`
 

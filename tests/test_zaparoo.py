@@ -28,7 +28,7 @@ async def test_requests_match_their_responses_concurrently(sim):
     try:
         version, systems, active = await asyncio.gather(c.call("version"), c.call("systems"), c.call("media.active"))
         assert version == {"version": "2.20.0", "platform": "mister"}
-        assert len(systems["systems"]) == 6 and active is None
+        assert len(systems["systems"]) == 7 and active is None
         assert c.version == "2.20.0"
     finally:
         await c.stop()

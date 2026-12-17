@@ -12,6 +12,7 @@ import pytest
 from mcp import Client
 
 from misterfpga_mcp import remote, server
+from misterfpga_mcp.host import MisterHost
 from misterfpga_mcp.sim.device import MENU
 
 from .conftest import ASKED, error, family, office, ok
@@ -109,6 +110,14 @@ async def test_search_limit_is_bounded(mcp_client):
     assert props["query"]["maxLength"] == 100
 
 
+async def test_list_systems_schema_has_include_empty_and_hidden(mcp_client):
+    tool = (await tools(mcp_client))["mister_list_systems"]
+    prop = tool.input_schema["properties"]["include_empty"]
+    assert prop["type"] == "boolean" and prop["default"] is False and prop["description"]
+    assert "hidden" in tool.output_schema["properties"]
+    assert {"host", "no_games", "unusable"} <= set(tool.output_schema["$defs"]["HiddenSystems"]["required"])
+
+
 async def test_get_status_publishes_output_schema(mcp_client):
     schema = (await tools(mcp_client))["mister_get_status"].output_schema
     host = schema["$defs"]["HostStatus"]
@@ -168,11 +177,47 @@ async def test_search_by_system_and_truncation(mcp_client):
     assert body["truncated"] is True
 
 
-async def test_list_systems_shows_cores(mcp_client):
+async def test_list_systems_by_default_lists_only_systems_with_games(mcp_client):
     body = ok(await mcp_client.call_tool("mister_list_systems", {"host": "Office"}))
     by_id = {s["id"]: s for s in body["systems"]}
+    assert set(by_id) == {"SNES", "Genesis", "NES", "Arcade", "PSX"}
     assert by_id["SNES"]["core"] == "_Console/SNES" and by_id["SNES"]["games"] == 3
-    assert by_id["ao486"]["games"] == 0  # a computer core: launch(system=...) opens it
+    assert by_id["Arcade"]["core"] is None and by_id["Arcade"]["games"] == 2  # games, but no core: still usable
+    assert body["hidden"] == [{"host": "Office", "no_games": 1, "unusable": 1}]  # ao486, Atari2600
+
+
+async def test_list_systems_include_empty_adds_bare_cores_but_never_unusable_rows(mcp_client):
+    body = ok(await mcp_client.call_tool("mister_list_systems", {"host": "Office", "include_empty": True}))
+    by_id = {s["id"]: s for s in body["systems"]}
+    assert set(by_id) == {"SNES", "Genesis", "NES", "Arcade", "PSX", "ao486"}
+    assert by_id["ao486"]["games"] == 0 and by_id["ao486"]["core"] == "_Computer/ao486"  # launch(system=...) opens it
+    assert body["hidden"] == [{"host": "Office", "no_games": 0, "unusable": 1}]  # Atari2600: no games, no core
+
+
+async def test_list_systems_leaves_a_host_out_of_hidden_when_nothing_was_dropped(mcp_client):
+    body = ok(await mcp_client.call_tool("mister_list_systems", {}))
+    assert {s["host"] for s in body["systems"]} == {"Office", "Family Room"}
+    assert [h["host"] for h in body["hidden"]] == ["Office"]
+    only_family = ok(await mcp_client.call_tool("mister_list_systems", {"host": "Family Room"}))
+    assert only_family["hidden"] == [] and len(only_family["systems"]) == 2
+
+
+async def test_list_systems_keeps_a_row_whose_game_count_is_unknown(mcp_client, configured, monkeypatch):
+    real = MisterHost.systems
+
+    async def without_counts(self):
+        rows = await real(self)
+        return [
+            {k: v for k, v in r.items() if k != "mediaCount"} if r["id"] in {"ao486", "Atari2600"} else r for r in rows
+        ]
+
+    monkeypatch.setattr(MisterHost, "systems", without_counts)
+    body = ok(await mcp_client.call_tool("mister_list_systems", {"host": "Office"}))
+    by_id = {s["id"]: s for s in body["systems"]}
+    assert (
+        by_id["ao486"]["games"] is None and by_id["Atari2600"]["games"] is None and by_id["Atari2600"]["core"] is None
+    )
+    assert "hidden" in body and body["hidden"] == []
 
 
 async def test_play_history_top_and_recent_merge_hosts(mcp_client):

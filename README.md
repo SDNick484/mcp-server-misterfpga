@@ -111,7 +111,7 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | Tool | Does | Annotations |
 | --- | --- | --- |
 | `mister_get_status` | each MiSTer: model, what's playing, running core, attract mode, library size, free space, capabilities and limitations | read-only |
-| `mister_list_systems` | systems each MiSTer can launch, with game counts and the core that runs each | read-only |
+| `mister_list_systems` | systems each MiSTer has games for, with game counts and the core that runs each; `include_empty` adds bare cores with no games, and `hidden` counts what was left out | read-only |
 | `mister_search_games` | find games by name, optionally in one system; each result has a `ref` | read-only |
 | `mister_play_history` | recently played, or most played by total time, from Zaparoo's own records | read-only |
 | `mister_get_ini` | `MiSTer.ini` (or an alternate) parsed into sections, as MiSTer reads it | read-only |

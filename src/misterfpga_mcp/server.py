@@ -131,8 +131,15 @@ class SystemInfo(TypedDict):
     core: str | None  # the MiSTer core that runs it, e.g. "_Console/SNES"
 
 
+class HiddenSystems(TypedDict):
+    host: str
+    no_games: int  # systems with a core but no games: pass include_empty=true to list them
+    unusable: int  # systems with neither games nor a core: nothing here can search or launch them
+
+
 class Systems(TypedDict):
     systems: list[SystemInfo]
+    hidden: list[HiddenSystems]  # per MiSTer, only those that had something left out
     unavailable: list[str]  # MiSTers that couldn't be asked, and why
 
 
@@ -274,37 +281,59 @@ async def _gather(
 
 @mcp.tool(title="List systems", annotations=READ_ONLY)
 @tier("read")
-async def mister_list_systems(host: Host = None) -> Systems:
+async def mister_list_systems(
+    host: Host = None,
+    include_empty: Annotated[
+        bool,
+        Field(description="Also list systems with a core but no games (bare cores that mister_launch can open)."),
+    ] = False,
+) -> Systems:
     """
     <use_case>
-    List indexed gaming systems, media counts, and FPGA cores across devices.
+    List gaming systems that have games, with media counts and FPGA cores, across devices.
     </use_case>
     <important_notes>
     - Covers consoles, computers, and arcade cores configured on the MiSTer.
+    - By default lists only systems with games; include_empty=true adds cores with no games.
+    - hidden says, per MiSTer, how many systems were left out (no_games: bare cores; unusable: no games and no core).
     - Use returned system id in mister_search_games, or pass to mister_launch to load a core with no game.
     </important_notes>
     """
     r = await ready()
 
-    async def work(h: MisterHost) -> list[SystemInfo]:
+    async def work(h: MisterHost) -> tuple[list[SystemInfo], HiddenSystems]:
         cores = await h.cores()
         out: list[SystemInfo] = []
+        hidden: HiddenSystems = {"host": h.name, "no_games": 0, "unusable": 0}
         for s in await h.systems():
             sid = str(s.get("id") or "")
             core = cores.get(sid)
+            games = s.get("mediaCount") if isinstance(s.get("mediaCount"), int) else None
+            # games None means Zaparoo gave no count: not known to be empty, so it stays.
+            if games == 0:
+                if core is None:
+                    hidden["unusable"] += 1  # nothing to search and no core to launch
+                    continue
+                if not include_empty:
+                    hidden["no_games"] += 1
+                    continue
             out.append(
                 {
                     "host": h.name,
                     "id": sid,
                     "name": str(s.get("name") or sid),
-                    "games": s.get("mediaCount") if isinstance(s.get("mediaCount"), int) else None,
+                    "games": games,
                     "core": core[1] if core else None,
                 }
             )
-        return out
+        return out, hidden
 
     rows, unavailable = await _gather(r.candidates(host), work)
-    return {"systems": [s for _, systems in rows for s in systems], "unavailable": unavailable}
+    return {
+        "systems": [s for _, (systems, _hidden) in rows for s in systems],
+        "hidden": [hid for _, (_systems, hid) in rows if hid["no_games"] or hid["unusable"]],
+        "unavailable": unavailable,
+    }
 
 
 def _variant(row: dict[str, object]) -> str | None:
