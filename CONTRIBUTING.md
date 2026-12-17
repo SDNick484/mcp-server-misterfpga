@@ -15,6 +15,8 @@ pytest && ruff check . && ruff format --check . && mypy
 mcp-server-misterfpga simulate   # two fake MiSTers, no hardware needed
 ```
 
+ruff and mypy are pinned to exact versions in the `dev` extra, so a new linter release never fails an unrelated PR; Dependabot opens its own PR to move each pin.
+
 The rules the code follows (the model never supplies a path, ZapScript or shell command, never guess a MiSTer, never replace a running game, every unconfirmed protocol detail recorded as an assumption, ...) are in [CLAUDE.md](CLAUDE.md).
 `remote.py`, `logsafe.py`, `tasks.py`, `ratelimit.py`, `registry.py`, `lookup.py`, `tools.py` and their tests are shared with sibling servers and come from
 [mcp-server-shared](https://github.com/SDNick484/mcp-server-shared); change them there, then run

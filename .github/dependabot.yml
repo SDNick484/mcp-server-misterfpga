@@ -1,6 +1,7 @@
 # Dependabot keeps the pinned action SHAs in .github/workflows/ and the dependency bounds in
 # pyproject.toml current. Weekly and grouped: at most one PR per ecosystem on a Monday. The shared
 # modules' bounds (mcp, pyjwt, uvicorn) follow mcp-server-shared: take those bumps there first.
+# ruff and mypy are pinned exactly, so their new releases arrive here as their own PRs, not in unrelated ones.
 version: 2
 updates:
   - package-ecosystem: github-actions
