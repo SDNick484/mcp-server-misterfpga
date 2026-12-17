@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, doctor, remote
+from . import build, doctor, remote
 from .config import HostSettings, SshSettings, config_dir, flag, host_problem, load_settings, save_host
 from .errors import MisterError
 from .logsafe import setup_logging
@@ -167,6 +167,9 @@ async def _cmd_call(tool: str, raw_args: list[str]) -> int:
 
     from .server import mcp
 
+    stale = build.stale_install()
+    if stale:  # a warning, not a refusal; stderr, so stdout stays the tool's JSON
+        print(f"warning: {stale}", file=sys.stderr)
     tool_args: dict[str, object] = {}
     for pair in raw_args:
         key, sep, raw = pair.partition("=")
@@ -268,7 +271,7 @@ async def _cmd_simulate(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="mcp-server-misterfpga", description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {build.running_build().short}")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-v", "--verbose", action="store_true", help="debug logging, including protocol traffic")
     common.add_argument(

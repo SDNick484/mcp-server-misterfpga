@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from . import build
 from .assumptions import ASSUMPTIONS
 from .backup import slug
 from .config import Settings
@@ -209,8 +210,25 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
     return r
 
 
+def install_report() -> Report:
+    """The run-level line: which build answers, and a warning when it is not the deployed release.
+
+    It is a report of its own, named ``(install)`` like ``(config)``, so the per-MiSTer ``Report``
+    shape and the ``--json`` list stay as they were: it comes first, before the MiSTers.
+    """
+    r = Report("(install)")
+    b = build.running_build()
+    stale = build.stale_install()
+    detail = f"{b.described}, from {b.venv}"
+    if stale is None:
+        r.add("install", "build", "ok", detail)
+    else:
+        r.add("install", "build", "warn", f"{detail}; {stale}", f"{b.venv.parent / 'current' / 'run.sh'} doctor")
+    return r
+
+
 async def run(settings: Settings, only: str | None, timeout: float, dump: Path | None) -> list[Report]:
-    reports: list[Report] = []
+    reports: list[Report] = [install_report()]
     if settings.problems or not settings.hosts:
         cfg = Report("(config)")
         for p in settings.problems:

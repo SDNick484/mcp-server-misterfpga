@@ -35,6 +35,8 @@ software/systems engineer: be technical and concrete, with specific examples.
   (latest retained states + waiting `session_end`s), `deliver` (aiomqtt, last will, reconnect),
   `Tracker` (one Zaparoo connection and event queue per MiSTer). Catch-up reads `media.history`
   back to the mark in `track-state.json`
+- `src/misterfpga_mcp/build.py`: which build is running (version, `running_commit()`, venv) and `stale_install()`,
+  the warning when the venv sits beside a `current` release it is not part of; `doctor`, `call` and `--version` use it
 - `src/misterfpga_mcp/doctor.py`, `cli.py`: `serve` (default), `check`, `call`, `doctor`,
   `track`, `simulate`
 - `src/misterfpga_mcp/sim/`: `FakeDevice` (shared state), `FakeZaparoo` (aiohttp, real JSON-RPC),
