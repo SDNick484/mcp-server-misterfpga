@@ -100,7 +100,8 @@ sources point to a simpler and safer split.
      tracker's filter (§10) can't rely on one.
 7. **`stop` returns to the menu.** The API's `stop` calls `StopActiveLauncher(StopForMenu)`. For
    an FPGA core (no tracked process), that falls through to `ReturnToMenu()` → `LaunchMenu()`. So
-   `return_to_menu` needs nothing else.
+   `return_to_menu` should need nothing else; it keeps the menu command over SSH as a second way
+   (§6), because `stop` has not been seen with a launcher in place of the menu.
 8. **Licenses.** Zaparoo Core, Main_MiSTer and mrext are GPL-3.0, and this repo is MIT. We use
    their documented protocols and cite facts read from their source, such as the INI key table.
    No code is copied. This is the same rule webos applied to lgpowercontrol.
@@ -330,6 +331,9 @@ games".
 
 - Zaparoo `stop`. Without `host`: acts on the one host that's running something; several →
   error. Nothing running → `unchanged`.
+- When `stop` fails, or the menu isn't confirmed within 10 s, and SSH is configured: the menu
+  command over SSH (`load_core /media/fat/menu.rbf`, §8), once, then confirm again. Same rate
+  limit charge. The result says which way worked, and never claims the menu unconfirmed.
 - **Destructive** because unsaved progress in the running game is lost (Batocera's `quit_game`).
 
 **`screenshot(host?)`** `_ACT` (not read-only: MiSTer writes the file to `/media/fat/screenshots`)

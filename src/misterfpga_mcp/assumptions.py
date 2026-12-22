@@ -99,7 +99,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "medium",
         note=f"partial: {RUN_1}. return_to_menu sent stop and reported the MiSTer back in the menu with no "
         "warning, so the server then read no active media from Zaparoo and MENU from /tmp/CORENAME. Only the "
-        "server's own readings: nobody saw the screen. Watching the TV during step 4 finishes it.",
+        "server's own readings: nobody saw the screen. Watching the TV during step 4 finishes it. Not checked "
+        "with a third-party launcher in place of the menu (step 14).",
     ),
     Assumption(
         "Z-MEDIAID",
@@ -211,6 +212,9 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "Writing 'load_core <path>' to /dev/MiSTer_cmd loads that core; load_core /media/fat/menu.rbf is the menu.",
         "Main_MiSTer input.cpp (the MiSTer_cmd handler); MiSTer_SAM uses the same command",
         "high",
+        note="partial: seen working by hand on 2026-12-22, on a MiSTer Pi (Zaparoo Core 2.25.0) with a "
+        "third-party launcher in place of the menu: the command written over SSH returned it to the menu from a "
+        "Mega Drive game and from a PlayStation game. A hand run, not a checklist step; step 6 finishes it.",
     ),
     Assumption(
         "M-CORENAME",

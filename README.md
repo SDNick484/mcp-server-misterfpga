@@ -145,7 +145,7 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | `mister_get_ini` | `MiSTer.ini` (or an alternate) parsed into sections, as MiSTer reads it | read-only |
 | `mister_list_nfc` | NFC readers, card mappings, the last card scanned | read-only |
 | `mister_launch` | a game by `ref`, or a system's core with no game; confirmed running; refuses while anything runs, a script such as Update All included | idempotent |
-| `mister_return_to_menu` | end what's running (unsaved progress is lost) | destructive |
+| `mister_return_to_menu` | end what's running (unsaved progress is lost); Zaparoo's `stop`, then the menu command over SSH if that isn't confirmed | destructive |
 | `mister_take_screenshot` | what the MiSTer shows, as an image | — |
 | `mister_set_ini` | one `MiSTer.ini` key, global or per core, with a backup first; `dry_run` shows the diff; warns when there are alternate INI files | idempotent |
 | `mister_backup_saves` | saves and save states into a dated snapshot in your backup folder (rate-limited) | idempotent |
