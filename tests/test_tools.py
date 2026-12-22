@@ -12,8 +12,10 @@ import pytest
 from mcp import Client
 
 from misterfpga_mcp import remote, server
+from misterfpga_mcp.errors import MisterError
 from misterfpga_mcp.host import MisterHost
 from misterfpga_mcp.sim.device import MENU
+from misterfpga_mcp.sim.fake_zaparoo import RpcError
 from misterfpga_mcp.ssh import Command
 
 from .conftest import ASKED, connect, error, family, office, ok
@@ -274,7 +276,8 @@ async def test_return_to_menu_when_it_cannot_tell_what_is_running(mcp_client, co
     assert "Couldn't check whether Office is running something; pass host" in msg
     (row,) = ok(await mcp_client.call_tool("mister_return_to_menu", {"host": "Office"}))["results"]
     assert row["outcome"] == "done" and "it couldn't be checked" in row["detail"]
-    assert "hasn't reported being back in the menu yet" in row["warnings"][0]
+    assert "back in the menu" not in row["detail"]
+    assert "Could not confirm that Office is back in the menu" in row["warnings"][0]
     assert office(configured).device.core == MENU
 
 
@@ -344,6 +347,114 @@ async def test_return_to_menu_when_nothing_runs(mcp_client):
         "detail": "Office is already in the menu.",
         "warnings": [],
     }
+
+
+# --- return_to_menu's second way ------------------------------------------------------------
+def stop_does(monkeypatch, sim, behavior: str) -> None:
+    """Office's Zaparoo answers `stop` with an error ("fails"), or accepts it and does nothing ("nothing")."""
+    core = office(sim).zaparoo
+    real = core._call
+
+    async def call(method, params):
+        if method != "stop":
+            return await real(method, params)
+        if behavior == "fails":
+            raise RpcError("no active launcher")
+        return None
+
+    monkeypatch.setattr(core, "_call", call)
+
+
+def ignore_menu_command(monkeypatch, sim) -> None:
+    """Office's command pipe takes the menu command and nothing happens."""
+    ssh = office(sim).ssh
+    real = ssh.answer
+
+    def answer(command):
+        if command != Command.MENU.value:
+            return real(command)
+        ssh.commands.append(command)
+        return "", 0
+
+    monkeypatch.setattr(ssh, "answer", answer)
+
+
+async def end_office_game(c, monkeypatch, sim) -> dict:
+    monkeypatch.setattr("misterfpga_mcp.host.CONFIRM_SECONDS", 0.1)
+    ok(await c.call_tool("mister_launch", {"game": "Office/101"}))
+    office(sim).ssh.commands.clear()
+    (row,) = ok(await c.call_tool("mister_return_to_menu", {"host": "Office"}))["results"]
+    return row
+
+
+def menu_commands(sim) -> int:
+    return office(sim).ssh.commands.count(Command.MENU.value)
+
+
+async def test_return_to_menu_leaves_the_command_pipe_alone_when_stop_works(mcp_client, configured, monkeypatch):
+    row = await end_office_game(mcp_client, monkeypatch, configured)
+    assert row["detail"] == "Stopped Super Metroid with Zaparoo's stop; Office is back in the menu."
+    assert row["warnings"] == [] and menu_commands(configured) == 0
+
+
+@pytest.mark.parametrize("behavior", ["fails", "nothing"])
+async def test_return_to_menu_falls_back_to_the_command_pipe(mcp_client, configured, monkeypatch, behavior):
+    stop_does(monkeypatch, configured, behavior)
+    row = await end_office_game(mcp_client, monkeypatch, configured)
+    assert row["outcome"] == "done" and "over SSH; Office is back in the menu" in row["detail"]
+    (warning,) = row["warnings"]
+    assert "Zaparoo's stop did not return Office to the menu" in warning and "SSH" in warning
+    assert menu_commands(configured) == 1 and office(configured).device.core == MENU
+
+
+async def test_return_to_menu_falls_back_when_stop_is_not_answered(mcp_client, configured, monkeypatch):
+    client = server.registry().hosts[0].zaparoo
+    real = client.call
+
+    async def call(method, *args, **kwargs):
+        if method == "stop":
+            raise MisterError("Zaparoo on Office didn't answer stop within 10s.")
+        return await real(method, *args, **kwargs)
+
+    monkeypatch.setattr(client, "call", call)
+    row = await end_office_game(mcp_client, monkeypatch, configured)
+    assert "over SSH; Office is back in the menu" in row["detail"] and menu_commands(configured) == 1
+
+
+async def test_return_to_menu_does_not_claim_a_menu_it_could_not_confirm(mcp_client, configured, monkeypatch):
+    stop_does(monkeypatch, configured, "nothing")
+    ignore_menu_command(monkeypatch, configured)
+    row = await end_office_game(mcp_client, monkeypatch, configured)
+    assert "back in the menu" not in row["detail"]
+    assert "Sent Zaparoo's stop and the menu command over SSH" in row["detail"]
+    assert "Could not confirm that Office is back in the menu" in row["warnings"][0]
+    assert menu_commands(configured) == 1
+    assert office(configured).device.active["mediaName"] == "Super Metroid"
+
+
+async def test_return_to_menu_says_when_neither_way_could_be_sent(mcp_client, configured, monkeypatch):
+    stop_does(monkeypatch, configured, "fails")
+    ok(await mcp_client.call_tool("mister_launch", {"game": "Office/101"}))
+    await server.registry().hosts[0].shell.close()  # first: the fake server's stop waits for open connections
+    await office(configured).ssh.stop()
+    msg = error(await mcp_client.call_tool("mister_return_to_menu", {"host": "Office"}))
+    assert "couldn't stop Super Metroid: no active launcher" in msg and "over SSH failed too" in msg
+
+
+async def test_return_to_menu_without_ssh_has_no_second_way(sim, tmp_path, monkeypatch):
+    stop_does(monkeypatch, sim, "nothing")
+    sim.write_config(tmp_path / "config", ssh=False)
+    c = await connect()
+    try:
+        row = await end_office_game(c, monkeypatch, sim)
+        assert row["detail"].startswith("Sent Zaparoo's stop to end Super Metroid")
+        assert "back in the menu" not in row["detail"]
+        assert "Could not confirm" in row["warnings"][0] and menu_commands(sim) == 0
+        stop_does(monkeypatch, sim, "fails")  # and an error from stop is still the tool's error
+        msg = error(await c.call_tool("mister_return_to_menu", {"host": "Office"}))
+        assert "Zaparoo on Office couldn't stop Super Metroid" in msg
+    finally:
+        await c.__aexit__(None, None, None)
 
 
 # --- screenshot ----------------------------------------------------------------------------

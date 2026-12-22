@@ -489,16 +489,62 @@ class MisterHost:
         if self.dry_run:
             return _outcome(self.name, "dry_run", f"DRY RUN: would stop {running} on {self.name}.")
         self._limit(self.launch_bucket, f"stop {running}")
-        if self.zaparoo.connected:
+        # Two ways to the menu: Zaparoo's stop, then MiSTer's command pipe over SSH. The second is for a stop
+        # that fails, or is accepted and does nothing: nobody has seen stop work with a launcher as the menu.
+        via_zaparoo = self.zaparoo.connected
+        stop_error: MisterError | None = None
+        confirmed = False
+        if via_zaparoo:
             try:
                 await self.zaparoo.call("stop")  # ASSUMPTION Z-STOP-MENU
-            except ZaparooError as exc:
-                raise MisterError(f"Zaparoo on {self.name} couldn't stop {running}: {exc}") from None
-        else:
-            await self._ssh("Returning to the menu without Zaparoo").run(Command.MENU)  # ASSUMPTION M-CMD
-        confirmed = await self._confirm(lambda: self._in_menu())
-        warn = "" if confirmed else f"{self.name} hasn't reported being back in the menu yet."
-        return _outcome(self.name, "done", f"Stopped {running}; {self.name} is back in the menu.", warn)
+            except MisterError as exc:  # an error reply, no reply, or a lost connection
+                stop_error = exc
+                if self.shell is None:
+                    if isinstance(exc, ZaparooError):
+                        raise MisterError(f"Zaparoo on {self.name} couldn't stop {running}: {exc}") from None
+                    raise
+            else:
+                confirmed = await self._confirm(self._in_menu)
+        ways = ["Zaparoo's stop"] if via_zaparoo and stop_error is None else []
+        pipe_error: MisterError | None = None
+        if not confirmed and (self.shell is not None or not via_zaparoo):
+            try:
+                await self._ssh("Returning to the menu without Zaparoo").run(Command.MENU)  # ASSUMPTION M-CMD
+            except MisterError as exc:
+                if not ways:  # nothing reached the MiSTer
+                    if stop_error is None:
+                        raise
+                    raise MisterError(
+                        f"Zaparoo on {self.name} couldn't stop {running}: {stop_error}. The menu command over SSH "
+                        f"failed too: {exc}"
+                    ) from None
+                pipe_error = exc
+            else:
+                ways.append("the menu command over SSH")
+                confirmed = await self._confirm(self._in_menu)
+        return self._menu_outcome(running, ways, confirmed, via_zaparoo, pipe_error)
+
+    def _menu_outcome(
+        self, running: str, ways: list[str], confirmed: bool, via_zaparoo: bool, pipe_error: MisterError | None
+    ) -> Outcome:
+        """return_to_menu's answer. ``ways`` is what reached the MiSTer; only ``confirmed`` may claim the menu."""
+        fell_back = via_zaparoo and "the menu command over SSH" in ways
+        if confirmed:
+            detail = f"Stopped {running} with {ways[-1]}; {self.name} is back in the menu."
+            warn = f"Zaparoo's stop did not return {self.name} to the menu; the menu command over SSH did."
+            return _outcome(self.name, "done", detail, warn if fell_back else "")
+        detail = f"Sent {' and '.join(ways)} to end {running} on {self.name}, but couldn't confirm it is in the menu."
+        warnings = [
+            f"Could not confirm that {self.name} is back in the menu; look at the TV, or call mister_get_status."
+        ]
+        if fell_back:
+            warnings.append(
+                f"Zaparoo's stop did not return {self.name} to the menu as far as this server could see, so the "
+                "menu command was also sent over SSH."
+            )
+        if pipe_error is not None:
+            warnings.append(f"The menu command over SSH could not be sent: {pipe_error}")
+        return _outcome(self.name, "done", detail, *warnings)
 
     async def _in_menu(self) -> bool:
         return await self.busy() is None

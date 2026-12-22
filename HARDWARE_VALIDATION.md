@@ -294,6 +294,24 @@ MQTT integration: one device per MiSTer, e.g. *Office MiSTer Pi*, with the entit
   one) and, again, **Z-HISTORY**. Turn the MiSTer off: its entities go unavailable and *Activity*
   reads `off`.
 
+## 14. Return to the menu with a launcher in place of the menu
+
+Only on a MiSTer whose menu is replaced by a third-party launcher. Call the tools from Claude Code
+through the MCP server, not with `call`, so the confirmation is the one a client shows. Start a game
+from the launcher, call `mister_get_status` (record `core` and `now_playing`), then call
+`mister_return_to_menu`. Record:
+
+- whether a confirmation prompt appeared;
+- which way returned to the menu (the `detail` and `warnings`), and how long it took;
+- whether the launcher came back on the TV, and `core` from another `mister_get_status`;
+- whether Zaparoo's log has a `stop` request.
+
+Do this for one game Zaparoo reports in `now_playing` and one it doesn't, if you can find both. If
+the call doesn't return, look in the server's log for an `Authorization:` line for
+`mister_return_to_menu`: with no `confirmed` line, the tool never ran.
+
+- Confirms **Z-STOP-MENU** (if `stop` alone did it) and **M-CMD** (if the menu command did).
+
 ## 15. Launch while a script runs
 
 With SSH set up. On the MiSTer's console or over SSH, make a harmless script:
@@ -315,4 +333,3 @@ again once it has finished (leave the "Press any key" screen first): it should g
 both files.
 
 - Confirms **S-SCRIPT**. Record the `ps` line.
-
