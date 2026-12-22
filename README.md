@@ -167,7 +167,7 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
 ### What the model can't do
 
 - **No paths, no ZapScript, no shell.** Games launch by `ref`; the server asks Zaparoo for that
-  game's own launch script. A system launch is built from a validated system id. SSH runs five
+  game's own launch script. A system launch is built from a validated system id. SSH runs six
   fixed commands, nothing else.
 - **SFTP stays in its lane:** reads of the INI files (`MiSTer*.ini` in the card's root, `*.ini` directly
   in `INI/`) and `saves/`, `savestates/`; writes of an INI file (with a backup); deletes of this server's
@@ -507,8 +507,8 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `M-CORENAME` | high | hardware-verified | `/tmp/CORENAME`, `MENU` in the menu |
 | `M-PATHS` | medium | simulator-only | saves and save states locations |
 | `M-SSH` | medium | hardware-verified | root SSH with a key (once `/root/.ssh` is mode 700; lost on a Linux update), and SFTP |
-| `S-ACTIVE` | medium | simulator-only | attract mode ⇔ SAM's `loop_core` process |
-| `S-HANDOFF` | medium | simulator-only | picking up a controller in attract mode reloads the game |
+| `S-ACTIVE` | high | simulator-only | attract mode ⇔ `samd status` says `active` (current SAM), or a `loop_core` process exists (SAM before 2026-12-08) |
+| `S-HANDOFF` | medium | simulator-only | Start on a controller ends attract mode and keeps the game, which is loaded again only if SAM had muted its core |
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |
 | `H-SS1` | low | simulator-only | the SuperStation One behaves like any MiSTer here |
 

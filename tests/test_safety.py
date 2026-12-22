@@ -41,6 +41,7 @@ def test_the_ssh_commands_are_exactly_these():
     assert {c.value for c in Command} == {
         "cat /tmp/CORENAME",
         "ps -o args",
+        "/media/fat/Scripts/.MiSTer_SAM/samd status",
         "df -k /media/fat",
         "hostname",
         "echo load_core /media/fat/menu.rbf > /dev/MiSTer_cmd",
@@ -66,11 +67,13 @@ async def test_a_full_session_sends_only_allowed_methods_and_commands(mcp_client
         ("mister_run_update", {"host": "Office", "confirm": True}),
     ]
     assert {name for name, _ in calls} == test_tools.TOOL_NAMES
+    office(configured).device.sam_engine = "samd"  # so that get_status also sends SAM_STATUS
     for name, args in calls:
         ok(await mcp_client.call_tool(name, args))
     for m in configured.misters:
         assert set(m.zaparoo.methods) <= ALLOWED_METHODS
         assert m.ssh.rejected == []
+    assert Command.SAM_STATUS.value in office(configured).ssh.commands
 
 
 @pytest.mark.parametrize(

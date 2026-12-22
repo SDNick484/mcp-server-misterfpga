@@ -14,6 +14,7 @@ from mcp import Client
 from misterfpga_mcp import remote, server
 from misterfpga_mcp.host import MisterHost
 from misterfpga_mcp.sim.device import MENU
+from misterfpga_mcp.ssh import Command
 
 from .conftest import ASKED, connect, error, family, office, ok
 
@@ -375,18 +376,63 @@ async def test_run_update_without_confirm_is_rejected_by_the_schema(mcp_client, 
 
 
 # --- attract mode --------------------------------------------------------------------------
-async def test_attract_mode_shows_in_status(mcp_client, configured):
+async def office_status(mcp_client):
+    return ok(await mcp_client.call_tool("mister_get_status", {"host": "Office"}))["hosts"][0]
+
+
+@pytest.mark.parametrize("engine", ["script", "samd"])
+async def test_attract_mode_shows_in_status(mcp_client, configured, engine):
     device = office(configured).device
-    device.attract = True  # MiSTer Super Attract Mode's loop_core is running (ASSUMPTION S-ACTIVE)
+    device.sam_engine, device.attract = engine, True  # ASSUMPTION S-ACTIVE
     device.start_game(device.by_id(104))
-    status = ok(await mcp_client.call_tool("mister_get_status", {"host": "Office"}))["hosts"][0]
+    status = await office_status(mcp_client)
     assert status["attract_mode"] is True and status["now_playing"]["game"] == "Sonic the Hedgehog"
-    # Picking up a controller: SAM exits and reloads the game, which is now really being played
-    # (ASSUMPTION S-HANDOFF). The play tracker (phase 2) logs only sessions that start with attract off.
+    # Start on a controller: SAM's session ends and the same game stays, now really being played
+    # (ASSUMPTION S-HANDOFF). The script engine's process is gone; samd's daemon is still there, idle.
     device.attract = False
-    device.start_game(device.by_id(104))
-    status = ok(await mcp_client.call_tool("mister_get_status", {"host": "Office"}))["hosts"][0]
+    status = await office_status(mcp_client)
     assert status["attract_mode"] is False and status["now_playing"]["game"] == "Sonic the Hedgehog"
+
+
+@pytest.mark.parametrize(
+    ("engine", "attract", "asks"), [(None, False, False), ("script", True, False), ("samd", False, True)]
+)
+async def test_samd_is_asked_only_when_its_daemon_runs(mcp_client, configured, engine, attract, asks):
+    m = office(configured)
+    m.device.sam_engine, m.device.attract = engine, attract
+    assert (await office_status(mcp_client))["attract_mode"] is attract
+    assert (Command.SAM_STATUS.value in m.ssh.commands) is asks
+
+
+async def test_only_samds_daemon_counts_as_samd(mcp_client, configured, monkeypatch):
+    """samd is also SAM's command-line client and list builder: those running say nothing about attract mode."""
+    m = office(configured)
+    others = ["/media/fat/Scripts/.MiSTer_SAM/samd index -s nes", "samd controller", "vim samd daemon.txt"]
+    monkeypatch.setattr(m.device, "processes", lambda: others)
+    assert (await office_status(mcp_client))["attract_mode"] is False
+    assert Command.SAM_STATUS.value not in m.ssh.commands
+
+
+@pytest.mark.parametrize(
+    "says",
+    [
+        ("samd: samd is not running\n", 1),  # the daemon went away between the two commands
+        ('{"active":true}\n', 1),
+        ("", 0),
+        ("active\n", 0),
+        ("[true]\n", 0),
+        ('{"version":"main-2547dfb4"}\n', 0),
+        ('{"active":"yes"}\n', 0),
+        ('{"active":1}\n', 0),
+    ],
+)
+async def test_an_unclear_answer_from_samd_is_unknown_not_off(mcp_client, configured, says):
+    device = office(configured).device
+    device.sam_engine, device.samd_says = "samd", says
+    status = await office_status(mcp_client)
+    assert status["attract_mode"] is None
+    assert status["core"] == MENU and status["free_space_mb"]  # the rest of the status is unaffected
+    assert status["ssh"] == {"connected": True, "detail": None}
 
 
 async def test_play_history_limit_applies_to_the_merged_list(mcp_client):

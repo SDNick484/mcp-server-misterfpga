@@ -101,11 +101,9 @@ class FakeMister:
         if command == Command.CORENAME.value:
             return d.core + "\n", 0
         if command == Command.PROCESSES.value:
-            procs = ["PID   USER     TIME  COMMAND", "/sbin/init", "/media/fat/MiSTer", "sshd: root@notty"]
-            if d.attract:
-                procs.append("/bin/bash /tmp/.SAM_tmp/MiSTer_SAM_on.sh loop_core")
-            procs.append("ps -o args")
-            return "\n".join(procs) + "\n", 0
+            return "\n".join(["COMMAND", *d.processes(), "ps -o args"]) + "\n", 0
+        if command == Command.SAM_STATUS.value:
+            return d.samd_status()
         if command == Command.FREE_SPACE.value:
             return (
                 "Filesystem           1K-blocks      Used Available Use% Mounted on\n"
