@@ -27,9 +27,9 @@ async def test_requests_match_their_responses_concurrently(sim):
     c = await started(office(sim).zaparoo.port)
     try:
         version, systems, active = await asyncio.gather(c.call("version"), c.call("systems"), c.call("media.active"))
-        assert version == {"version": "2.20.0", "platform": "mister"}
+        assert version == {"version": "2.25.0", "platform": "mister"}
         assert len(systems["systems"]) == 7 and active is None
-        assert c.version == "2.20.0"
+        assert c.version == "2.25.0"
     finally:
         await c.stop()
 
@@ -63,7 +63,7 @@ async def test_reconnects_after_core_restarts(sim, monkeypatch):
         with pytest.raises(Unavailable):
             await c.call("version")
         await wait_until(lambda: c.connected, timeout=5)
-        assert (await c.call("version"))["version"] == "2.20.0"
+        assert (await c.call("version"))["version"] == "2.25.0"
     finally:
         await c.stop()
 

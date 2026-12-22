@@ -41,12 +41,14 @@ from typing import Any
 
 import aiohttp
 
-from .errors import MisterError, Unavailable, ZaparooError
+from . import versions
+from .errors import MethodMissing, MisterError, Unavailable, ZaparooError
 from .tasks import stop_task
 
 log = logging.getLogger(__name__)
 
 API_PATH = "/api/v0.1"  # ASSUMPTION Z-ENDPOINT
+METHOD_NOT_FOUND = -32601  # JSON-RPC 2.0
 
 # Everything this server may ever send. Nothing under settings.*, device.*,
 # update.*, clients.*, profiles.*, input.*, and no media.generate: those change
@@ -181,6 +183,7 @@ class ZaparooClient:
         self._ws = ws
         self.connected = True
         self.error = None
+        self.version = None  # read again below: it may have been updated since the last connection
         self._last_heard = time.monotonic()
         log.info("%s: connected to Zaparoo Core", self.label)
         pinger = asyncio.create_task(self._ping(ws), name=f"zaparoo ping {self.label}")
@@ -252,7 +255,8 @@ class ZaparooClient:
         data: dict[str, Any] = raw if isinstance(raw, dict) else {}
         category = data.get("category") if isinstance(data.get("category"), str) else None
         reason = data.get("reason") if isinstance(data.get("reason"), str) else None
-        return ZaparooError(str(err.get("message") or "error"), category=category, reason=reason)
+        code = err.get("code") if isinstance(err.get("code"), int) else None
+        return ZaparooError(str(err.get("message") or "error"), category=category, reason=reason, code=code)
 
     def _notify(self, method: str, params: dict[str, Any]) -> None:
         if method == "tokens.added" and isinstance(params.get("uid"), str) and params["uid"]:
@@ -276,7 +280,12 @@ class ZaparooClient:
         return self._ws
 
     async def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = DEFAULT_TIMEOUT) -> Any:
-        """Send one request and return its ``result``. Raises ZaparooError for an error reply."""
+        """Send one request and return its ``result``.
+
+        Raises ZaparooError for an error reply, or MethodMissing when the reply says there is no such method.
+        That is turned into its sentence here, the one place that knows the method and the version, so that no
+        tool needs its own case for an old Zaparoo.
+        """
         if method not in ALLOWED_METHODS:
             raise ValueError(f"{method!r} is not a Zaparoo method this server sends")  # a bug, not user input
         ws = self.require()
@@ -291,6 +300,10 @@ class ZaparooClient:
             await ws.send_str(json.dumps(frame))
             async with asyncio.timeout(timeout):
                 return await fut
+        except ZaparooError as exc:
+            if exc.code != METHOD_NOT_FOUND:
+                raise
+            raise MethodMissing(versions.method_missing(self.label, self.version, method)) from None
         except TimeoutError:
             raise MisterError(
                 f"Zaparoo on {self.label} didn't answer {method} within {timeout:.0f}s. "

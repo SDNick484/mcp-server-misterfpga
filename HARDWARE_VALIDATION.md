@@ -251,7 +251,13 @@ Expect Update All on the TV within seconds, and the call returning while it runs
 
 ## 12. The second MiSTer (the SuperStation One)
 
-Repeat steps 1 to 4 and 7 with `--name "Family Room" --model "SuperStation One"`. Then, with both
+First record its Zaparoo version (`check` prints it, and `doctor` has a `version` line). The first
+SuperStation One seen (2026-12-22) ran 2.6.2, below the 2.20.0 this server needs. If it still does, run
+`doctor` and `call get_status`, confirm that what they leave out matches what fails (**Z-VERSIONS**), then
+run Update All on it. If it has a Core below 2.25.0 on firmware 20261203 or later, launch an NES or SNES
+game and look at the screen before updating: a core with no game confirms **Z-SLOT**.
+
+Then repeat steps 1 to 4 and 7 with `--name "Family Room" --model "SuperStation One"`. Then, with both
 configured, run `call search_games query=<a game on both>`. It should come back twice, with two
 refs. `call launch system=SNES` without `host` should be refused, naming both.
 

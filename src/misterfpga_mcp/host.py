@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
-from . import limits
+from . import limits, versions
 from .backup import BackupResult, Progress, backup_saves
 from .config import HostSettings, Settings, name_key
 from .errors import CannotTell, MisterError, Unavailable, ZaparooError
@@ -326,7 +326,12 @@ class MisterHost:
         caps: list[str] = []
         limits_: list[str] = []
         if self.zaparoo.connected:
-            caps += ["search", "launch", "history", "screenshot", "nfc_read", "nfc_write", "nfc_map", "update"]
+            lacking = {c for f in versions.missing(self.zaparoo.version) for c in f.capabilities}
+            every = ["search", "launch", "history", "screenshot", "nfc_read", "nfc_write", "nfc_map", "update"]
+            caps += [c for c in every if c not in lacking]
+            old = versions.too_old(self.name, self.zaparoo.version)
+            if old is not None:
+                limits_.append(old)
             if library is not None and not library["indexed"]:
                 web_url = mask_url(f"http://{self.settings.host}:{self.settings.zaparoo_port}/app/")
                 limits_.append(
@@ -401,6 +406,9 @@ class MisterHost:
 
     async def game(self, media_id: int) -> tuple[str, str]:
         """(display name, zapScript) for a media row (ASSUMPTION Z-MEDIAID). Raises when it's gone."""
+        if versions.older_than(self.zaparoo.version, versions.LAUNCH_BY_REF):
+            # media.meta answers from 2.12.0 but without zapScript, which would read as "the game is gone".
+            raise MisterError(versions.too_old(self.name, self.zaparoo.version) or "")
         try:
             result = await self.zaparoo.call("media.meta", {"mediaId": media_id})
         except ZaparooError as exc:

@@ -22,10 +22,21 @@ class CannotTell(MisterError):
     """Whether something is running on that MiSTer couldn't be read, so nothing may assume it is in the menu."""
 
 
+class MethodMissing(MisterError):
+    """Zaparoo has no such method (JSON-RPC -32601): it is older than what this server needs.
+
+    Deliberately not a ZaparooError. Those handlers explain why one *request* failed ("that game isn't in the
+    library any more"), which would be wrong here; this one passes through them with its own sentence.
+    """
+
+
 class ZaparooError(MisterError):
     """Zaparoo Core answered with an error. ``category`` is its error.data.category, when it sent one."""
 
-    def __init__(self, message: str, category: str | None = None, reason: str | None = None) -> None:
+    def __init__(
+        self, message: str, category: str | None = None, reason: str | None = None, code: int | None = None
+    ) -> None:
         super().__init__(message)
+        self.code = code
         self.category = category
         self.reason = reason

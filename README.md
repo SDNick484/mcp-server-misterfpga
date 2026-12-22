@@ -27,6 +27,12 @@ is the checklist, with what each step has seen so far.
 
 ### 1. Zaparoo Core
 
+**Use Zaparoo Core 2.20.0 or later, and 2.25.0 or later on MiSTer firmware 20261203 or later.** On an
+older Core the server still does what it can (NFC reading, MiSTer.ini, and backups among it), leaves the
+rest out of `get_status`'s capabilities, and says what to update; `doctor` fails below 2.20.0 and warns
+below 2.25.0, where some games may open their core without loading (`Z-VERSIONS`, `Z-SLOT` below). Running
+**Update All** on the MiSTer updates it.
+
 Zaparoo isn't on a MiSTer by default. From Zaparoo's
 [MiSTer page](https://zaparoo.org/docs/platforms/mister/):
 
@@ -513,6 +519,8 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `S-SCRIPT` | medium | simulator-only | a script is running ⇔ a process has `/tmp/script` as a whole argument |
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |
 | `H-SS1` | low | simulator-only | the SuperStation One behaves like any MiSTer here |
+| `Z-VERSIONS` | high | simulator-only | which Zaparoo version first has each method and field used (2.20.0 for all) |
+| `Z-SLOT` | medium | simulator-only | below 2.25.0, some games may open without loading on firmware 20261203 |
 
 ## License
 

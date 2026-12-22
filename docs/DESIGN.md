@@ -37,6 +37,21 @@ sources point to a simpler and safer split.
    - systems, and launchers with their MiSTer core;
    - `media.started` / `media.stopped` push notifications.
 
+   **Minimum version: 2.20.0** (added 2026-12-22, after a SuperStation One with 2.6.2 answered "Method
+   not found"). Read from zaparoo-core's `pkg/api` at each `x.y.0` tag (Z-VERSIONS):
+
+   | Needed for | Name | First in |
+   | --- | --- | --- |
+   | history, screenshots, loose system ids | `media.history`, `media.history.top`, `screenshot`, `fuzzySystem` | 2.10.0 |
+   | refs, listing systems | `mediaId` in results, `media.meta`, `launchers`, `isMissing` | 2.12.0 |
+   | core names, one history row per game | `misterCore`, `distinctMedia` | 2.17.0 |
+   | launching by ref, NFC card writes and mappings | `zapScript` in `media.meta`'s answer | 2.20.0 |
+
+   An old Core is partly supported rather than refused, because MiSTer.ini, backups, and card reading
+   don't need the missing parts. `versions.py` holds the table, and JSON-RPC -32601 becomes one sentence
+   in `ZaparooClient.call`. A version that doesn't parse counts as new enough. Separately, below 2.25.0
+   games may open without loading on MiSTer firmware 20261203 (Z-SLOT); only `doctor` warns about that.
+
    It also tracks games launched from MiSTer's own menu, not just its own launches.
    `pkg/platforms/mister/tracker` watches `/tmp/ACTIVEGAME` and `/tmp/CORENAME`.
 2. **mrext Remote isn't needed in v1.** Its own docs now say to use the Zaparoo Core API for new
@@ -547,6 +562,8 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | S-SCRIPT | A script (from the Scripts menu, or shown on screen by Zaparoo) is running exactly while a process has `/tmp/script` as a whole argument; Zaparoo's widgets use `/tmp/widget_script` | Main_MiSTer `menu.cpp`, zaparoo-core `mister/scripts.go`, mrext | medium |
 | U-REBOOT | update_all may reboot (`autoreboot` defaults to true) | Update_All `config.py` | high |
 | H-SS1 | The SuperStation One runs MiSTer Linux with the same paths and Zaparoo support | none | low |
+| Z-VERSIONS | The first Core version with each method and field used (§1); older ones answer -32601 and ignore unknown params | Core `pkg/api` at each tag | high |
+| Z-SLOT | Below Core 2.25.0, some games may open without loading on MiSTer firmware 20261203 | mrext `4b2c0e8`; launcher catalogs v0.1.1 and v0.1.2 | medium |
 
 ## 10. Play tracking (phase 2, designed now)
 

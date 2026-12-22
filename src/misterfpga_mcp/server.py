@@ -34,6 +34,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 from typing_extensions import TypedDict
 
+from . import versions
 from .config import load_settings
 from .errors import MisterError
 from .host import HostStatus, MisterHost, NowPlaying, Outcome, ref
@@ -161,7 +162,7 @@ class Search(TypedDict):
     results: list[GameInfo]
     truncated: bool  # more matched than limit; narrow the query or pass system
     unavailable: list[str]
-    note: str | None  # set when nothing matched: what was searched and what to try next
+    note: str | None  # nothing matched (what to try next), or a MiSTer's Zaparoo is too old to give refs
 
 
 class HistoryEntry(TypedDict):
@@ -390,14 +391,22 @@ async def mister_search_games(
                     "path": str(row.get("relativePath") or row.get("path") or ""),
                 }
             )
-    note = None
-    if rows and not results:
+    notes: list[str] = []
+    current: list[str] = []  # the MiSTers whose "nothing found" can be taken at its word
+    for h, _ in rows:
+        version = h.zaparoo.version
+        if versions.older_than(version, versions.REFS):
+            notes.append(f"Search results there have no mediaId, so no ref. {versions.too_old(h.name, version)}")
+        else:
+            current.append(h.name)
+    if current and not results:
         where = f" in system {system!r}" if system else ""
-        note = (
-            f"Nothing matched {query!r}{where} on {', '.join(h.name for h, _ in rows)}. Try fewer or shorter words, "
+        notes.append(
+            f"Nothing matched {query!r}{where} on {', '.join(current)}. Try fewer or shorter words, "
             "drop the system filter, or check system ids with mister_list_systems; mister_get_status shows whether "
             "a MiSTer's game database is indexed (an empty one finds nothing)."
         )
+    note = " ".join(notes) or None
     return {"results": results, "truncated": truncated, "unavailable": unavailable, "note": note}
 
 
