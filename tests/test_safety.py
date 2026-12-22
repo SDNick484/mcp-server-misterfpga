@@ -13,8 +13,10 @@ from pathlib import Path
 import asyncssh
 import pytest
 
+from misterfpga_mcp import server
 from misterfpga_mcp.config import SshSettings
 from misterfpga_mcp.errors import MisterError, Unavailable
+from misterfpga_mcp.host import CONTROLS
 from misterfpga_mcp.ratelimit import TokenBucket
 from misterfpga_mcp.ssh import Command, MisterShell, check_path, is_ini_name, key_type, keyscan_type
 from misterfpga_mcp.zaparoo import ALLOWED_METHODS
@@ -35,6 +37,7 @@ def test_the_zaparoo_allow_list_is_exactly_this():
         "media.meta",
         "media.image",
         "media.active",
+        "media.control",
         "media.history",
         "media.history.top",
         "systems",
@@ -76,6 +79,8 @@ async def test_a_full_session_sends_only_allowed_methods_and_commands(mcp_client
         ("mister_get_ini", {"host": "Office"}),
         ("mister_list_nfc", {"host": "Office"}),
         ("mister_launch", {"game": "Office/101"}),
+        ("mister_save_state", {"slot": 2}),
+        ("mister_load_state", {"slot": 2}),
         ("mister_take_screenshot", {}),
         ("mister_return_to_menu", {}),
         ("mister_set_ini", {"host": "Office", "key": "recents", "value": 0}),
@@ -113,6 +118,66 @@ async def test_launch_runs_exactly_the_libraries_own_zapscript(mcp_client, confi
     ok(await mcp_client.call_tool("mister_launch", {"game": "Office/107"}))
     runs = [p for m, p in office(configured).zaparoo.received if m == "run"]
     assert runs == [{"text": "@Arcade/Street Fighter II (region:jp)"}]  # from media.meta, never from the caller
+
+
+# --- media.control: three actions and a slot, nothing else ---------------------------------------
+def controls_sent(sim) -> list:
+    return [p for m, p in office(sim).zaparoo.received if m == "media.control"]
+
+
+def test_the_controls_are_exactly_these():
+    # Not among them: stop, reset, and toggle_menu, which every core has, and cheat, which takes free text.
+    assert CONTROLS == ("save_state", "load_state", "save_ram")
+
+
+@pytest.mark.parametrize("tool", ["mister_save_state", "mister_load_state"])
+@pytest.mark.parametrize("slot", [0, 5, -1, "stop", "1; reset", 1.5, {"slot": "1"}])
+async def test_only_a_slot_from_1_to_4_reaches_media_control(mcp_client, configured, tool, slot):
+    await office(configured).zaparoo.play(101)
+    error(await mcp_client.call_tool(tool, {"slot": slot, "host": "Office"}))
+    assert controls_sent(configured) == []
+
+
+@pytest.mark.parametrize("slot", [0, 5])
+async def test_the_slot_is_checked_below_the_tools_too(mcp_client, configured, slot):
+    await office(configured).zaparoo.play(101)
+    host = server.registry().one("Office", "x")
+    with pytest.raises(MisterError, match="pass slot 1 to 4"):
+        await host.control("save_state", slot)
+    assert controls_sent(configured) == []
+
+
+@pytest.mark.parametrize("extra", [{"action": "stop"}, {"args": {"name": "x"}}, {"mode": "on"}, {"name": "x"}])
+async def test_no_other_argument_can_reach_media_control(mcp_client, configured, extra):
+    """An argument the tools don't have is refused or dropped; either way only the fixed request goes out."""
+    await office(configured).zaparoo.play(101)
+    listed = {t.name: t for t in (await mcp_client.list_tools()).tools}
+    for tool in ("mister_save_state", "mister_load_state"):
+        assert set(listed[tool].input_schema["properties"]) == {"slot", "host"}
+        await mcp_client.call_tool(tool, {"slot": 2, "host": "Office", **extra})
+    allowed = [{"action": a, "args": {"slot": "2"}} for a in ("save_state", "load_state")]
+    assert all(p in allowed for p in controls_sent(configured))
+
+
+async def test_dry_run_presses_no_key(configured, monkeypatch):
+    monkeypatch.setenv("MISTERFPGA_DRY_RUN", "1")
+    await office(configured).zaparoo.play(101)
+    c = await connect()
+    try:
+        for tool in ("mister_save_state", "mister_load_state"):
+            body = ok(await c.call_tool(tool, {"slot": 2}))
+            assert body["outcome"] == "dry_run" and "would send" in body["detail"]
+    finally:
+        await c.__aexit__(None, None, None)
+    assert controls_sent(configured) == []
+
+
+async def test_controls_are_rate_limited(mcp_client, configured):
+    await office(configured).zaparoo.play(101)
+    for _ in range(6):
+        ok(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    assert "Office" in error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    assert len(controls_sent(configured)) == 6
 
 
 @pytest.mark.parametrize(

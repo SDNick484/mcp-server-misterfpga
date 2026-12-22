@@ -83,17 +83,18 @@ async def _tcp(host: str, port: int, timeout: float) -> str | None:
 
 
 def _check_version(r: Report, host: str, version: str | None) -> None:
-    """Below the minimum is a fail: launching a game, the main thing this server does, can't work there."""
+    """Where launching a game, the main thing this server does, can't work is a fail; anything else missing warns."""
     old = versions.too_old(host, version)
-    if old is not None:
-        r.add("zaparoo", "version", "fail", old, versions.UPDATE)
+    if versions.older_than(version, versions.LAUNCH_BY_REF):
+        r.add("zaparoo", "version", "fail", old or "", versions.UPDATE)
     elif versions.older_than(version, versions.SLOT_FIX):  # ASSUMPTION Z-SLOT
+        start = f"{old} Also" if old else f"Zaparoo Core {version}"
         r.add(
             "zaparoo",
             "version",
             "warn",
-            f"Zaparoo Core {version}: on MiSTer firmware 20261203 or later, some games (NES, SNES, and GBA among "
-            f"them) may open their core without loading. {versions.dotted(versions.SLOT_FIX)} has the newer "
+            f"{start}: on MiSTer firmware 20261203 or later, some games (NES, SNES, and GBA among them) may open "
+            f"their core without loading. {versions.dotted(versions.SLOT_FIX)} has the newer "
             "launcher catalog.",
             versions.UPDATE,
         )

@@ -23,7 +23,11 @@ IMAGE_TYPES = (2, 14, 0)  # availableImageTypes in media.meta; without it the an
 COVERS = (2, 14, 0)  # maxSize on media.image; 2.12 ignores it and sends the full-size art, 2.13 refuses it
 CORE_NAMES = (2, 17, 0)  # misterCore, distinctMedia
 LAUNCH_BY_REF = (2, 20, 0)  # zapScript in media.meta
-MINIMUM = LAUNCH_BY_REF  # the oldest version on which every tool works
+# The first with save_state and load_state on MiSTer (ASSUMPTION Z-CONTROL). media.control itself is 2.10.0, but
+# before this no MiSTer core had an action for it. save_ram came in 2.22.0 and is not in FEATURES: it also needs
+# Zaparoo's build of Main, so updating Zaparoo alone may not bring it. A game that has it lists it.
+SAVE_STATES = (2, 21, 0)
+MINIMUM = SAVE_STATES  # the oldest version on which every tool works; games launch from LAUNCH_BY_REF on
 ACCESS = (2, 16, 0)  # clients.current, which only doctor asks; its `access` field came in 2.17.0
 SLOT_FIX = (2, 25, 0)  # ASSUMPTION Z-SLOT: the launcher catalog for MiSTer firmware 20261203
 
@@ -53,6 +57,7 @@ FEATURES = (
     Feature(CORE_NAMES, "one play history row per game", refines=HISTORY),
     Feature(LAUNCH_BY_REF, "launching a game by ref", ("launch",)),
     Feature(LAUNCH_BY_REF, "writing or mapping an NFC card to a game", ("nfc_write", "nfc_map")),
+    Feature(SAVE_STATES, "saving and loading a running game's state", ("save_state",)),
 )
 
 

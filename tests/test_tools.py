@@ -32,6 +32,8 @@ TOOL_NAMES = {
     "mister_list_nfc",
     "mister_launch",
     "mister_return_to_menu",
+    "mister_save_state",
+    "mister_load_state",
     "mister_take_screenshot",
     "mister_set_ini",
     "mister_backup_saves",
@@ -48,11 +50,29 @@ READ = {
     "mister_get_ini",
     "mister_list_nfc",
 }
-DESTRUCTIVE = {"mister_return_to_menu", "mister_run_update", "mister_write_nfc_card"}
+DESTRUCTIVE = {
+    "mister_return_to_menu",
+    "mister_save_state",  # replaces what the slot held, as write_nfc_card does a card's contents
+    "mister_load_state",
+    "mister_run_update",
+    "mister_write_nfc_card",
+}
 # What each caller may do (remote.tier). Costly: a chore to undo, so a person confirms each call. It is
 # not DESTRUCTIVE: set_ini loses no game progress, but rewrites the MiSTer's config.
-COSTLY = {"mister_return_to_menu", "mister_run_update", "mister_write_nfc_card", "mister_set_ini"}
-EVERYDAY = {"mister_launch", "mister_take_screenshot", "mister_backup_saves", "mister_map_nfc_card"}
+COSTLY = {
+    "mister_return_to_menu",
+    "mister_load_state",
+    "mister_run_update",
+    "mister_write_nfc_card",
+    "mister_set_ini",
+}
+EVERYDAY = {
+    "mister_launch",
+    "mister_save_state",
+    "mister_take_screenshot",
+    "mister_backup_saves",
+    "mister_map_nfc_card",
+}
 
 
 async def tools(c: Client) -> dict:
@@ -652,6 +672,160 @@ async def test_launch_refuses_when_the_process_list_cannot_be_read(mcp_client, c
         msg = error(await mcp_client.call_tool("mister_launch", args))
         assert "Couldn't check whether a script is running on Office" in msg and "mister_get_status" in msg
     assert not [r for r in m.zaparoo.received if r[0] == "run"]
+
+
+# --- save states ----------------------------------------------------------------------------
+def controls_sent(mister) -> list:
+    """Every media.control request that reached a fake Core, whatever it answered."""
+    return [params for method, params in mister.zaparoo.received if method == "media.control"]
+
+
+def never_claims_success(detail: str) -> None:
+    assert "TV" in detail or "doesn't report" in detail
+    for claim in ("Saved", "Loaded", "has been saved", "was saved", "was loaded"):
+        assert claim not in detail, detail
+
+
+async def test_save_then_load_a_state(mcp_client, configured):
+    m = office(configured)
+    await m.zaparoo.play(101)  # started from the MiSTer's own menu
+    now = ok(await mcp_client.call_tool("mister_get_status", {"host": "Office"}))["hosts"][0]
+    assert now["now_playing"]["controls"] == ["save_state", "load_state"] and "save_state" in now["capabilities"]
+    saved = ok(await mcp_client.call_tool("mister_save_state", {"slot": 3}))
+    assert (saved["outcome"], saved["action"], saved["slot"], saved["warnings"]) == ("sent", "save_state", 3, [])
+    assert ASKED == []
+    loaded = ok(await mcp_client.call_tool("mister_load_state", {"slot": 3}))
+    assert (loaded["outcome"], loaded["action"], loaded["slot"]) == ("sent", "load_state", 3)
+    assert len(ASKED) == 1 and "will be lost" in ASKED[0]
+    for body in (saved, loaded):
+        never_claims_success(body["detail"])
+    assert m.device.controls_sent == [("save_state", {"slot": "3"}), ("load_state", {"slot": "3"})]
+
+
+async def test_save_without_a_slot(mcp_client, configured):
+    """Slot 1, unless the game lists save_ram; and then the answer says that this is not a save state."""
+    plain, fork = office(configured), family(configured)
+    fork.device.zaparoo_main = True
+    await plain.zaparoo.play(101)
+    await fork.zaparoo.play(4812)
+    body = ok(await mcp_client.call_tool("mister_save_state", {"host": "Office"}))
+    assert (body["action"], body["slot"]) == ("save_state", 1)
+    body = ok(await mcp_client.call_tool("mister_save_state", {"host": "Family Room"}))
+    assert (body["outcome"], body["action"], body["slot"]) == ("sent", "save_ram", None)
+    never_claims_success(body["detail"])
+    assert "not a save state" in body["warnings"][0] and "pass slot" in body["warnings"][0]
+    ok(await mcp_client.call_tool("mister_save_state", {"host": "Family Room", "slot": 1}))
+    assert controls_sent(plain) == [{"action": "save_state", "args": {"slot": "1"}}]
+    assert controls_sent(fork) == [{"action": "save_ram"}, {"action": "save_state", "args": {"slot": "1"}}]
+
+
+async def test_a_core_without_save_states_has_its_own_sentence(mcp_client, configured):
+    """Zaparoo lists save_state for it all the same, and only says no when asked."""
+    m = office(configured)
+    for version in ("2.25.0", "2.21.0"):  # with and without an error category
+        m.zaparoo.version = version
+        await m.zaparoo.play(104)
+        msg = error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+        assert "The core running Sonic the Hedgehog on Office has no save states" in msg
+    assert m.device.controls_sent == []
+
+
+async def test_other_control_errors_name_the_action(mcp_client, configured, monkeypatch):
+    m = office(configured)
+    await m.zaparoo.play(101)
+    for said, words in (("read running core: gone", "couldn't send save_state"), ("no active media", "no longer")):
+
+        def fail(_params: dict, said: str = said) -> None:
+            raise RpcError(said)
+
+        monkeypatch.setattr(m.zaparoo, "_control", fail)
+        msg = error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+        assert words in msg and "Super Metroid" in msg
+
+
+async def test_nothing_is_sent_without_a_game(mcp_client, configured):
+    m = office(configured)
+    for args in ({"slot": 1}, {"slot": 1, "host": "Office"}):
+        for tool in ("mister_save_state", "mister_load_state"):
+            assert "nothing was sent" in error(await mcp_client.call_tool(tool, args))
+    m.device.script = True
+    assert "Update All" in error(await mcp_client.call_tool("mister_save_state", {"slot": 1, "host": "Office"}))
+    m.device.script = False
+    m.device.start_core("ao486")
+    assert "The ao486 core is open" in error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    # Music behind the menu is not a game, and Zaparoo's own `slot` parameter, which would reach it, is never sent.
+    await m.zaparoo.play_background("Song")
+    assert "no game running" in error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    assert controls_sent(m) == []
+
+
+async def test_a_control_the_game_does_not_list_is_not_sent(mcp_client, configured):
+    m = office(configured)
+    await m.zaparoo.play(101)
+    m.device.active["launcherControls"] = ["load_state", "stop"]
+    msg = error(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    assert "doesn't offer save_state" in msg and "It offers: load_state." in msg
+    del m.device.active["launcherControls"]
+    msg = error(await mcp_client.call_tool("mister_load_state", {"slot": 1}))
+    assert "nothing this server can send" in msg
+    assert controls_sent(m) == []
+
+
+async def test_nothing_is_sent_when_what_is_running_cannot_be_read(mcp_client, configured, monkeypatch):
+    m = office(configured)
+    await m.zaparoo.play(101)
+    real = m.zaparoo._call
+
+    async def broken(method: str, params: dict) -> object:
+        if method == "media.active":
+            raise RpcError("database is locked")
+        return await real(method, params)
+
+    monkeypatch.setattr(m.zaparoo, "_call", broken)
+    for tool in ("mister_save_state", "mister_load_state"):
+        msg = error(await mcp_client.call_tool(tool, {"slot": 1, "host": "Office"}))
+        assert "Couldn't check what Office is running" in msg and "database is locked" in msg
+    assert controls_sent(m) == []
+
+
+async def test_a_state_is_not_saved_over_by_an_attract_mode_demo(mcp_client, configured):
+    m = office(configured)
+    m.device.sam_engine, m.device.attract = "samd", True
+    await m.zaparoo.play(101)
+    for tool in ("mister_save_state", "mister_load_state"):
+        assert "attract mode" in error(await mcp_client.call_tool(tool, {"slot": 1}))
+    assert controls_sent(m) == []
+    m.device.samd_says = ("", 1)  # can't be told: sent, with a warning
+    body = ok(await mcp_client.call_tool("mister_save_state", {"slot": 1}))
+    assert body["outcome"] == "sent" and "gave no clear answer" in body["warnings"][0]
+
+
+async def test_a_state_can_be_saved_without_ssh(sim, tmp_path):
+    sim.write_config(tmp_path / "config", ssh=False)
+    await office(sim).zaparoo.play(101)
+    c = await connect()
+    try:
+        body = ok(await c.call_tool("mister_save_state", {"slot": 2}))
+        assert body["outcome"] == "sent" and "SSH isn't set up for Office" in body["warnings"][0]
+    finally:
+        await c.__aexit__(None, None, None)
+
+
+async def test_two_running_games_need_a_host(mcp_client, configured):
+    await office(configured).zaparoo.play(101)
+    await family(configured).zaparoo.play(4812)
+    for tool in ("mister_save_state", "mister_load_state"):
+        assert "pass host" in error(await mcp_client.call_tool(tool, {"slot": 1}))
+    assert controls_sent(office(configured)) == controls_sent(family(configured)) == []
+
+
+async def test_launch_mentions_saving_first_only_where_zaparoo_offers_it(mcp_client, configured):
+    m = office(configured)
+    await m.zaparoo.play(101)
+    msg = error(await mcp_client.call_tool("mister_launch", {"game": "Office/102"}))
+    assert "mister_save_state" in msg and "mister_return_to_menu" in msg
+    m.device.active["launcherControls"] = []
+    assert "mister_save_state" not in error(await mcp_client.call_tool("mister_launch", {"game": "Office/102"}))
 
 
 async def test_run_update_without_confirm_is_rejected_by_the_schema(mcp_client, configured):

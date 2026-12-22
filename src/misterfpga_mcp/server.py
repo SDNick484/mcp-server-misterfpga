@@ -10,6 +10,8 @@ The shape of the tool set (docs/DESIGN.md §6):
   - Games are found (search_games, play_history) and launched by ref
     ("Family Room/4812"). The model never supplies a path or ZapScript: the
     server turns a ref back into Zaparoo's own launch script (media.meta).
+  - Saving and loading a game's state are two tools, because a tier belongs to a tool: a person confirms a load,
+    which throws progress away, and not a save.
   - Ending a game is its own, destructive call (return_to_menu); launch refuses
     to replace a running game instead of quietly ending it (Batocera's rule).
   - MiSTer.ini edits go through MiSTer's own key table, with a backup each time.
@@ -37,7 +39,7 @@ from typing_extensions import TypedDict
 from . import versions
 from .config import load_settings
 from .errors import MisterError
-from .host import GameDetails, HostStatus, MisterHost, NowPlaying, Outcome, ref
+from .host import SAVE_SLOTS, GameDetails, HostStatus, MisterHost, NowPlaying, Outcome, Sent, ref
 from .hosts import HostRegistry
 from .ini import DENIED, KEYS, STRING_MAX
 from .limits import HISTORY_MAX, SEARCH_MAX
@@ -86,7 +88,8 @@ mcp = MCPServer(
         "Call mister_get_status first: it lists each MiSTer by name and model, what it's playing, and its capabilities "
         "and limitations. Find games with mister_search_games or mister_play_history; launch them with "
         "mister_launch(game=<ref>). mister_launch refuses while a game is running: ask before ending one with "
-        "mister_return_to_menu, since unsaved progress is lost. It also refuses while a script such as Update All "
+        "mister_return_to_menu, since unsaved progress is lost; when now_playing.controls lists save_state, offer "
+        "mister_save_state first. mister_launch also refuses while a script such as Update All "
         "is running: wait for it. Pass host only when the call doesn't already say "
         "which MiSTer (a ref does)."
     ),
@@ -252,6 +255,8 @@ async def mister_get_status(host: Host = None) -> Status:
     - Start here: lists reachable devices, active cores, currently playing game ref, and capabilities/limitations.
     - limitations flags missing Zaparoo Core or unconfigured SSH.
     - attract_mode indicates active MiSTer Super Attract Mode demo cycle.
+    - now_playing.controls is what mister_save_state and mister_load_state can ask for. A core without save states
+      lists save_state too, and refuses when asked.
     </important_notes>
     """
     r = await ready()
@@ -635,7 +640,7 @@ async def mister_return_to_menu(host: Host = None) -> Results:
     Exit the active game and reload the MiSTer main menu core.
     </use_case>
     <important_notes>
-    - DESTRUCTIVE: Unsaved game progress will be lost.
+    - DESTRUCTIVE: Unsaved game progress will be lost. mister_save_state may be able to save it first.
     - If host is omitted, acts on whichever MiSTer is currently running a game.
     </important_notes>
     """
@@ -648,6 +653,67 @@ async def mister_return_to_menu(host: Host = None) -> Results:
             ]
         }
     return {"results": [await h.return_to_menu() for h in targets]}
+
+
+async def _running_host(host: str | None, what: str) -> MisterHost:
+    """The MiSTer whose game to act on: the named one, or the only one running something."""
+    targets = await (await ready()).busy(host, what)
+    if not targets:
+        raise MisterError("Nothing is running on any MiSTer, so nothing was sent.")
+    return targets[0]
+
+
+@mcp.tool(title="Save the running game's state", annotations=DESTRUCTIVE)
+@tier("everyday")
+async def mister_save_state(
+    slot: Annotated[
+        int | None,
+        Field(
+            ge=SAVE_SLOTS[0],
+            le=SAVE_SLOTS[1],
+            description="Save-state slot. Omit to write only the in-game save where the game lists save_ram, "
+            "else slot 1 is used.",
+        ),
+    ] = None,
+    host: Host = None,
+) -> Sent:
+    """
+    <use_case>
+    Save the exact spot in the running game to a save-state slot, for example before ending the game.
+    </use_case>
+    <important_notes>
+    - Replaces whatever that slot holds for this game. Ask which slot if the user may have a state there.
+    - Pass slot to save the exact spot: without it, save_ram may be sent, which only writes the in-game save.
+    - outcome "sent" means the key was pressed, NOT that the state was saved. Never say it was saved: ask the user to
+      check the TV before ending the game.
+    - Not every core has save states; one without them is refused.
+    - If host is omitted, acts on whichever MiSTer is currently running a game.
+    </important_notes>
+    """
+    return await (await _running_host(host, "save the state")).save_state(slot)
+
+
+@mcp.tool(title="Load a saved state", annotations=DESTRUCTIVE)
+@tier(
+    "costly",
+    confirm="Load a saved state into the game running on the MiSTer? Progress since that state was saved will be lost.",
+)
+async def mister_load_state(
+    slot: Annotated[int, Field(ge=SAVE_SLOTS[0], le=SAVE_SLOTS[1], description="Save-state slot to load.")],
+    host: Host = None,
+) -> Sent:
+    """
+    <use_case>
+    Put the running game back to the state saved in a slot.
+    </use_case>
+    <important_notes>
+    - DESTRUCTIVE: Progress since that state was saved will be lost.
+    - The game must be running already; launch it first.
+    - outcome "sent" means the key was pressed, NOT that a state was loaded (the slot may be empty): the TV shows it.
+    - If host is omitted, acts on whichever MiSTer is currently running a game.
+    </important_notes>
+    """
+    return await (await _running_host(host, "load a state")).load_state(slot)
 
 
 @mcp.tool(title="Take a screenshot", annotations=ACT)

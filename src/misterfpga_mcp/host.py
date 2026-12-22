@@ -39,6 +39,7 @@ UPDATE_SCRIPT = "**mister.script:update_all.sh"  # ASSUMPTION Z-SCRIPT
 SCRIPT_PATH = "/tmp/script"  # ASSUMPTION S-SCRIPT: what Main and Zaparoo run a script from
 CONFIRM_SECONDS = 10.0
 CARD_FRESH = timedelta(minutes=2)
+SAVE_SLOTS = (1, 4)  # ASSUMPTION Z-CONTROL
 _UID = re.compile(r"[0-9a-f]{4,64}")
 _IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
 _SYSTEM_ID = re.compile(r"[A-Za-z0-9_+-]{1,40}")
@@ -46,12 +47,19 @@ _SAMD_DAEMON = re.compile(r"(\S*/)?samd daemon(\s.*)?")  # one process's argumen
 
 
 # --- result shapes --------------------------------------------------------------------------
+Control = Literal["save_state", "load_state", "save_ram"]
+CONTROLS: tuple[Control, ...] = ("save_state", "load_state", "save_ram")  # all this server ever asks media.control for
+
+
 class NowPlaying(TypedDict):
     ref: str | None  # launchable ref, when Zaparoo knows the game's row
     game: str
     system: str
     system_name: str
     started: str
+    # Which of CONTROLS Zaparoo offers for it. Not a promise: every FPGA core lists save_state and load_state, and
+    # Zaparoo checks whether the running core has save states only when it is asked for one.
+    controls: list[Control]
 
 
 class Backend(TypedDict):
@@ -84,6 +92,17 @@ class Outcome(TypedDict):
     host: str
     outcome: Literal["done", "unchanged", "dry_run"]
     detail: str  # one sentence for the user
+    warnings: list[str]
+
+
+class Sent(TypedDict):
+    """The answer of a control. Never "done": the request went out, and nothing reports what came of it."""
+
+    host: str
+    outcome: Literal["sent", "dry_run"]
+    action: Control  # save_state with no slot may have become save_ram
+    slot: int | None  # None for save_ram, which has none
+    detail: str
     warnings: list[str]
 
 
@@ -169,6 +188,23 @@ def run_error(exc: ZaparooError, host: str, what: str) -> MisterError:
     return MisterError(by_category.get(exc.category or "", f"Zaparoo on {host} couldn't launch {what}: {exc}."))
 
 
+def control_error(exc: ZaparooError, host: str, action: Control, game: str) -> MisterError:
+    """A readable sentence for a failed media.control (ASSUMPTION Z-CONTROL).
+
+    Told apart by Zaparoo's text: before 2.25.0 these errors carry no category, and since then a core without save
+    states is "internal", the same as any other failure.
+    """
+    said = str(exc).lower()
+    if "does not support save states" in said:
+        return MisterError(
+            f"The core running {game} on {host} has no save states, so Zaparoo sent it nothing. Save inside the game "
+            "instead, if it can."
+        )
+    if "no active media" in said:
+        return MisterError(f"{game} is no longer running on {host}, so nothing was sent.")
+    return MisterError(f"Zaparoo on {host} couldn't send {action} to {game}: {_clip(exc, limits.PATH_MAX)}.")
+
+
 class MisterHost:
     def __init__(self, settings: HostSettings, app: Settings) -> None:
         self.settings = settings
@@ -179,6 +215,7 @@ class MisterHost:
         self.launch_bucket: TokenBucket = limits.bucket(limits.LAUNCH)
         self.screenshot_bucket: TokenBucket = limits.bucket(limits.SCREENSHOT)
         self.cover_bucket: TokenBucket = limits.bucket(limits.COVER)
+        self.control_bucket: TokenBucket = limits.bucket(limits.CONTROL)
         self.ini_bucket: TokenBucket = limits.bucket(limits.INI_WRITE)
         self.nfc_bucket: TokenBucket = limits.bucket(limits.NFC)
         self.update_bucket: TokenBucket = limits.bucket(limits.UPDATE)
@@ -275,7 +312,15 @@ class MisterHost:
             "system": str(active.get("systemId") or ""),
             "system_name": str(active.get("systemName") or ""),
             "started": str(active.get("started") or ""),
+            "controls": self._controls(active),
         }
+
+    def _controls(self, active: dict[str, Any]) -> list[Control]:
+        """The controls of a media.active answer that this server can send (ASSUMPTION Z-CONTROL)."""
+        listed = active.get("launcherControls")
+        if not isinstance(listed, list) or versions.older_than(self.zaparoo.version, versions.SAVE_STATES):
+            return []
+        return [c for c in CONTROLS if c in listed]
 
     async def busy(self) -> str | None:
         """What's running, in words, or None in the menu. Used to refuse replacing a game.
@@ -384,6 +429,7 @@ class MisterHost:
                 "cover_art",
                 "favorites",
                 "launch",
+                "save_state",
                 "history",
                 "screenshot",
                 "nfc_read",
@@ -580,7 +626,7 @@ class MisterHost:
         if running:
             raise MisterError(
                 f"{self.name} is running {running}. Call mister_return_to_menu for {self.name} first (that ends the "
-                "game, so unsaved progress is lost), then launch."
+                f"game, so unsaved progress is lost), then launch.{await self._save_first()}"
             )
         if await self.script_running():
             raise MisterError(
@@ -607,6 +653,114 @@ class MisterHost:
         warn = "" if confirmed else f"Zaparoo accepted the launch, but {self.name} hasn't reported it running yet."
         unseen = self.unseen_core_warning(script=True)
         return _outcome(self.name, "done", f"Launched {what} on {self.name}.", warn, unseen)
+
+    async def _save_first(self) -> str:
+        """For launch's refusal: that the running game's state can be saved, when Zaparoo offers it."""
+        with contextlib.suppress(MisterError):
+            if self.zaparoo.connected and "save_state" in self._controls(await self.active() or {}):
+                return (
+                    " To keep the progress, call mister_save_state with a slot before that and check on the TV that it "
+                    "worked; not every core has save states."
+                )
+        return ""
+
+    async def save_state(self, slot: int | None) -> Sent:
+        """``save_state`` to a slot. With no slot: ``save_ram`` where the game lists it, else slot 1."""
+        return await self.control("save_state", slot)
+
+    async def load_state(self, slot: int) -> Sent:
+        return await self.control("load_state", slot)
+
+    async def control(self, wanted: Literal["save_state", "load_state"], slot: int | None) -> Sent:
+        """Ask the running game for one of CONTROLS (ASSUMPTION Z-CONTROL).
+
+        The action is one of three constants and the slot a small number, so nothing the model writes reaches
+        media.control. ``slot`` is the action's own argument: the parameter of that name beside ``action`` picks
+        Zaparoo's media slot (background audio), and is never sent, which means the game.
+        """
+        self.zaparoo.require()
+        if versions.older_than(self.zaparoo.version, versions.SAVE_STATES):
+            raise MisterError(versions.too_old(self.name, self.zaparoo.version) or "")
+        low, high = SAVE_SLOTS
+        if slot is not None and not low <= slot <= high:
+            raise MisterError(f"There is no save-state slot {slot}: pass slot {low} to {high}.")
+        try:
+            active = await self.active()
+        except MisterError as exc:
+            raise CannotTell(f"Couldn't check what {self.name} is running, so nothing was sent: {exc}") from None
+        if active is None:
+            raise MisterError(await self._no_game())
+        game = _clip(active.get("mediaName") or "a game", limits.NAME_MAX)
+        listed = self._controls(active)
+        action: Control = "save_ram" if wanted == "save_state" and slot is None and "save_ram" in listed else wanted
+        if action not in listed:
+            raise MisterError(
+                f"Zaparoo doesn't offer {action} for {game} on {self.name}, so nothing was sent. "
+                f"It offers: {', '.join(listed) or 'nothing this server can send'}."
+            )
+        # A demo game is not the person's: a save would replace their own state for it in that slot.
+        attract = await self.attract_mode()
+        if attract:
+            raise MisterError(
+                f"{self.name} is in attract mode (SAM), and {game} is its demo, so nothing was sent: saving would "
+                "replace your own state in that slot, and loading would last only until the next demo. Start the "
+                "game yourself first."
+            )
+        unsure = "" if attract is False else self._unseen_attract_warning(game)
+        number = None if action == "save_ram" else slot or low
+        what = action if number is None else f"{action} (slot {number})"
+        warnings = [unsure] if unsure else []
+        sent: Sent = {
+            "host": self.name,
+            "outcome": "dry_run",
+            "action": action,
+            "slot": number,
+            "detail": f"DRY RUN: would send {what} to {game} on {self.name}.",
+            "warnings": warnings,
+        }
+        if number is None:
+            warnings.append(
+                "save_ram is not a save state: progress since the last save inside the game isn't in it. To save the "
+                f"exact spot, pass slot ({low} to {high})."
+            )
+        if self.dry_run:
+            return sent
+        self._limit(self.control_bucket, f"send {action}")
+        params: dict[str, Any] = {"action": action}
+        if number is not None:
+            params["args"] = {"slot": str(number)}  # Core's args are strings; a number is refused
+        try:
+            await self.zaparoo.call("media.control", params)
+        except ZaparooError as exc:
+            raise control_error(exc, self.name, action, game) from None
+        sent["outcome"] = "sent"
+        if number is None:
+            sent["detail"] = (
+                f"Sent save_ram to {game} on {self.name}, which asks the core to write its in-game save (battery save "
+                "or memory card) to the SD card. Zaparoo doesn't report whether it did."
+            )
+        else:
+            sent["detail"] = (
+                f"Sent the {action.replace('_', '-')} key press for slot {number} to {game} on {self.name}. Zaparoo "
+                "reports only that the key was pressed, not what the core did: look for the core's own message on "
+                "the TV."
+            )
+        return sent
+
+    async def _no_game(self) -> str:
+        """Why there is nothing to save or load. A running script and a bare core both look like this to Zaparoo."""
+        why = f"Zaparoo reports no game running on {self.name}, so nothing was sent."
+        with contextlib.suppress(CannotTell):
+            if await self.script_running():
+                return f"{why} A script (possibly Update All) is running there."
+        core = await self.core()
+        if core and core != MENU_CORE:
+            return f"{why} The {core} core is open, but Zaparoo only controls a game it knows about."
+        return why
+
+    def _unseen_attract_warning(self, game: str) -> str:
+        why = f"SSH isn't set up for {self.name}" if self.shell is None else f"{self.name} gave no clear answer"
+        return f"{why}, so this server couldn't tell whether {game} is only an attract mode (SAM) demo."
 
     async def _is_running(self, game: bool) -> bool:
         if game:

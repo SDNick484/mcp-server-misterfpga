@@ -83,6 +83,8 @@ software/systems engineer: be technical and concrete, with specific examples.
 - **Never replace a running game.** `launch` refuses, also when it can't tell (`CannotTell`: a failed read is
   not the menu); `return_to_menu` (destructive) is the
   explicit step.
+- **Never claim a state was saved or loaded.** `media.control` only presses the key: `save_state` and `load_state`
+  answer `sent`, never `done`, and send only `host.CONTROLS` and a slot (Z-CONTROL).
 - **Tell the model what works.** New features show up in `MisterHost.capabilities()` (a
   capability when available, a limitation that says how to fix it when not), Sofabaton's model.
 - **Don't invent protocol details.** Anything not confirmed on hardware is an `Assumption`, cited
@@ -107,11 +109,11 @@ software/systems engineer: be technical and concrete, with specific examples.
 - Raise `MisterError` (a `ToolError`) for anything the model or user can act on; say what to do.
 - Log to **stderr only**, through `logsafe`. stdout is the MCP stdio transport.
 - Every tool has a `@tier(...)` directly under `@mcp.tool(...)` (shared `remote.py`): `read`, `everyday`, or
-  `costly` with a `confirm=` sentence (a chore to undo: return_to_menu, set_ini, run_update,
-  write_nfc_card). `test_tools.py` pins the sets; `test_authorization.py` fails on an untiered tool.
+  `costly` with a `confirm=` sentence (a chore to undo: return_to_menu, load_state, set_ini,
+  run_update, write_nfc_card). `test_tools.py` pins the sets; `test_authorization.py` fails on an untiered tool.
 - Every tool has a `title`, explicit `ToolAnnotations` (`open_world_hint=False`), and constrained
   args via `Annotated[..., Field(...)]`. `test_tools.py` enforces this. Destructive = can lose
-  unsaved progress or a card's contents.
+  unsaved progress, or the contents of a card or a save-state slot.
 - Zaparoo Core, Main_MiSTer and mrext are GPL-3.0: cite facts from their source, never copy code.
 
 ## Zaparoo facts the code depends on (zaparoo-core docs/api and pkg/api, read 2026-12-22, v2.25.0)
@@ -129,6 +131,10 @@ software/systems engineer: be technical and concrete, with specific examples.
 - `launchers` → `misterCore: {name, file, mglPath}`; `name` is what MiSTer.ini sections use.
 - `tokens` → `{active: [...], last, modifiers}` with `uid` and `scanTime`.
 - `stop` on MiSTer returns to the menu (`StopForMenu`); already in the menu, the menu isn't reloaded.
+- `media.control {action, args}` → null once the key is pressed. `args` values are strings; `args.slot` (1 to 4) is
+  the save-state slot, while a `slot` beside `action` is the media slot (background audio) and is never sent.
+  `save_state`/`load_state` on MiSTer from 2.21.0, `save_ram` 2.22.0 with Zaparoo's Main. ActiveMedia's
+  `launcherControls` lists save states for every FPGA core; one without them answers an error, category `internal`.
 - `clients.current` → `{access, paired, role, capabilities}` (2.16.0; `access` from 2.17.0).
 - Three refusals of a key-less, unpaired client: `api_keys` (in `auth.toml`) → 401 on the upgrade;
   encryption, and kiosk mode (2.23.0) → the upgrade succeeds, a plaintext frame gets -32002 with a null

@@ -27,9 +27,10 @@ is the checklist, with what each step has seen so far.
 
 ### 1. Zaparoo Core
 
-**Use Zaparoo Core 2.20.0 or later, and 2.25.0 or later on MiSTer firmware 20261203 or later.** On an
+**Use Zaparoo Core 2.21.0 or later, and 2.25.0 or later on MiSTer firmware 20261203 or later.** On an
 older Core the server still does what it can (NFC reading, MiSTer.ini, and backups among it), leaves the
-rest out of `get_status`'s capabilities, and says what to update; `doctor` fails below 2.20.0 and warns
+rest out of `get_status`'s capabilities, and says what to update (2.20.0 lacks only the save states);
+`doctor` fails below 2.20.0, where games can't be launched, and warns
 below 2.25.0, where some games may open their core without loading (`Z-VERSIONS`, `Z-SLOT` below). Running
 **Update All** on the MiSTer updates it.
 
@@ -161,6 +162,8 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | `mister_list_nfc` | NFC readers, card mappings, the last card scanned | read-only |
 | `mister_launch` | a game by `ref`, or a system's core with no game; confirmed running; refuses while anything runs, a script such as Update All included | idempotent |
 | `mister_return_to_menu` | end what's running (unsaved progress is lost); Zaparoo's `stop`, then the menu command over SSH if that isn't confirmed | destructive |
+| `mister_save_state` | press the running game's save-state key for `slot` 1 to 4, replacing what the slot holds; with no `slot`, writes only the in-game save where the game lists `save_ram`, else uses slot 1 | destructive |
+| `mister_load_state` | press the running game's load-state key for `slot` 1 to 4 (progress since that state is lost) | destructive |
 | `mister_take_screenshot` | what the MiSTer shows, as an image | — |
 | `mister_set_ini` | one `MiSTer.ini` key, global or per core, with a backup first; `dry_run` shows the diff; warns when there are alternate INI files | idempotent |
 | `mister_backup_saves` | saves and save states into a dated snapshot in your backup folder (rate-limited) | idempotent |
@@ -174,8 +177,15 @@ refs, and the ref decides which TV it launches on. Actions return
 errors that say what to do ("Family Room is running Super Metroid. Call return_to_menu ...",
 "Which MiSTer should open the core? Pass host: Office, Family Room.").
 
-**Costly tools ask a person first.** `mister_return_to_menu`, `mister_set_ini`, `mister_run_update` and
-`mister_write_nfc_card` are a chore to undo (lost progress, a rewritten config, an update that may reboot, an
+**Save states are sent, not confirmed.** `now_playing.controls` in `mister_get_status` lists what the running
+game can be asked for: `save_state`, `load_state`, and `save_ram` (which also needs Zaparoo's build of MiSTer's
+main binary, and Zaparoo 2.22.0). Zaparoo lists the first two for every core and refuses when the core has no save
+states. Otherwise it reports only that the key was pressed, so these two tools answer `outcome: "sent"`, never
+`"done"`: check the TV before ending the game.
+
+**Costly tools ask a person first.** `mister_return_to_menu`, `mister_load_state`, `mister_set_ini`,
+`mister_run_update` and `mister_write_nfc_card` are a chore to undo (lost progress, a rewritten config, an update
+that may reboot, an
 overwritten card), so each call shows the person a confirmation prompt and runs only on an explicit yes. Only
 an app that can show the prompt can run them, today the Claude Code CLI; elsewhere they are refused and
 nothing is done. `mcp-server-misterfpga call` asks on the terminal. Every tool has a tier (read, everyday or
@@ -207,12 +217,15 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
 - **No marking favorites, free-form tag filters, or scraping.** Those are done in Zaparoo's own app. Scraped
   descriptions and tags come from the internet and from file names, so they are cut to a length and passed
   on as data, not instructions.
+- **Three game controls, no other key press.** Of the actions Zaparoo can send to a running core, only
+  `save_state`, `load_state`, and `save_ram` are used, and the model picks only a slot from 1 to 4: no reset, cheats,
+  or free-form action. Nothing is sent while attract mode plays, so a demo can't replace your own state.
 - **Never guess a MiSTer.** An action that could mean either MiSTer is refused, naming both.
 - **Never replace a running game.** `launch` and `run_update` refuse, also when what is running can't be read
   (SSH is set up but fails); ending a game is its own call. `launch` also refuses while a script such as Update All
   is running, because the script may reboot the MiSTer (seeing it needs SSH; without it, the result says so).
 - Rate limits per MiSTer: launches and returns to the menu (4, then 1 per 15 s), screenshots,
-  cover art, INI writes, NFC, and Update All (once an hour).
+  cover art, save-state keys (6, then 1 per 10 s), INI writes, NFC, and Update All (once an hour).
 
 ### Dry run
 
@@ -544,8 +557,9 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `S-SCRIPT` | medium | simulator-only | a script is running ⇔ a process has `/tmp/script` as a whole argument |
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |
 | `H-SS1` | low | simulator-only | the SuperStation One behaves like any MiSTer here |
-| `Z-VERSIONS` | high | simulator-only | which Zaparoo version first has each method and field used (2.20.0 for all) |
+| `Z-VERSIONS` | high | simulator-only | which Zaparoo version first has each method and field used (2.21.0 for all) |
 | `Z-META` | medium | simulator-only | the shape of a game's tags, description, and cover art, and the favorites filter |
+| `Z-CONTROL` | medium | simulator-only | saving and loading states with `media.control`, its slots, and that it reaches a game started from the MiSTer's menu |
 | `Z-SLOT` | medium | simulator-only | below 2.25.0, some games may open without loading on firmware 20261203 |
 
 ## License

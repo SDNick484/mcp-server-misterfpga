@@ -23,6 +23,11 @@ from typing import Any, Literal
 
 MENU = "MENU"
 
+# What Core lists for a game on any FPGA core, save states or not, and which of the fixtures' cores have them
+# (ASSUMPTION Z-CONTROL).
+CORE_CONTROLS = ("load_state", "reset", "save_state", "stop", "toggle_menu")
+SAVE_STATE_CORES = frozenset({"NES", "SNES", "PSX"})
+
 
 def load_fixture(name: str) -> dict[str, Any]:
     text = resources.files("misterfpga_mcp.sim").joinpath("fixtures", f"{name}.json").read_text()
@@ -64,6 +69,8 @@ class FakeDevice:
     attract: bool = False
     samd_says: tuple[str, int] | None = None  # what `samd status` answers instead (output, exit status)
     script: bool = False  # a script from MiSTer's Scripts menu is running (core stays MENU, no game)
+    zaparoo_main: bool = False  # Zaparoo's build of MiSTer's main binary, which save_ram needs
+    controls_sent: list[tuple[str, dict[str, str]]] = field(default_factory=list)  # (action, args) that got through
     scripts_run: list[str] = field(default_factory=list)
     cards_written: list[str] = field(default_factory=list)
     tokens_active: list[dict[str, Any]] = field(default_factory=list)
@@ -157,6 +164,7 @@ class FakeDevice:
             "mediaName": media["name"],
             "started": now(),
             "zapScript": media["zapScript"],
+            "launcherControls": sorted((*CORE_CONTROLS, *(("save_ram",) if self.zaparoo_main else ()))),
         }
         return self.active
 

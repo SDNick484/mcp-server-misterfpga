@@ -24,7 +24,7 @@ from typing import Any
 from aiohttp import WSMsgType, web
 
 from .. import versions
-from .device import FakeDevice, now, tiny_png
+from .device import SAVE_STATE_CORES, FakeDevice, now, tiny_png
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +46,7 @@ LEGACY_REFUSED = {
 METHODS_SINCE = {
     "media.history": (2, 10, 0),
     "media.history.top": (2, 10, 0),
+    "media.control": (2, 10, 0),
     "screenshot": (2, 10, 0),
     "media.meta": (2, 12, 0),
     "media.image": (2, 12, 0),
@@ -263,6 +264,8 @@ class FakeZaparoo:
             drop.add("availableImageTypes")
         if method == "launchers" and self._older((2, 17, 0)):
             drop.add("misterCore")
+        if self._older((2, 21, 0)):
+            drop.add("launcherControls")  # the field is older, but no MiSTer core had controls to list
         if self._older((2, 7, 0)):
             drop |= {"totalMedia", "zapScript"}
             if method == "media.active" and result:
@@ -296,6 +299,8 @@ class FakeZaparoo:
             }
         if method == "media.active":
             return d.active
+        if method == "media.control":
+            return self._control(p)
         if method == "media.search":
             words = str(p.get("query") or "").lower().split()
             systems = {s.lower() for s in p.get("systems") or []}
@@ -412,6 +417,35 @@ class FakeZaparoo:
             raise RpcError(f"no image found for media: path={m['path']!r}", data={"category": "not_found"})
         data = base64.b64encode(tiny_png()).decode()
         return {"contentType": "image/png", "data": data, "typeTag": "property:image-boxart"}
+
+    def _control(self, p: dict[str, Any]) -> None:
+        """media.control (ASSUMPTION Z-CONTROL). Its errors carry a category only since 2.25.0."""
+
+        def error(message: str, category: str) -> RpcError:
+            return RpcError(message, data=None if self._older((2, 25, 0)) else {"category": category})
+
+        action, args = p.get("action"), p.get("args") or {}
+        if not isinstance(action, str) or not all(isinstance(v, str) for v in args.values()):
+            raise error("invalid params: args must be string", "invalid_params")
+        media = self.background if p.get("slot") == "background" else self.device.active
+        if media is None:
+            raise error("no active media", "not_found")
+        controls = [] if self._older((2, 21, 0)) else media.get("launcherControls", [])
+        if not controls:
+            raise error(f"launcher {media['launcherId']}: no control capabilities", "unsupported")
+        if action not in controls:
+            raise error(f'action "{action}" not supported by launcher {media["launcherId"]}', "unsupported")
+        if action in ("save_state", "load_state"):
+            slot = args.get("slot") or "1"
+            if slot not in ("1", "2", "3", "4"):
+                raise error(f'control action "{action}" failed: invalid control argument', "invalid_params")
+            if self.device.core not in SAVE_STATE_CORES:
+                raise error(
+                    f'control action "{action}" failed: the running core does not support save states '
+                    f"({self.device.core}): control not available for the running media",
+                    "internal",
+                )
+        self.device.controls_sent.append((action, args))
 
     async def _run(self, text: str) -> None:
         d = self.device

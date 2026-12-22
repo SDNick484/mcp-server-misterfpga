@@ -40,7 +40,7 @@ pytest -q          # expect: all passed, 1 skipped (no recordings yet)
 
 **Tool calls** use `mcp-server-misterfpga call <tool> key=value ...`: the same MCP layer the
 model uses, so arguments are validated the same way. Add `-v` to see the protocol traffic.
-The costly tools (`return_to_menu`, `set_ini`, `run_update`, `write_nfc_card`) print their
+The costly tools (`return_to_menu`, `load_state`, `set_ini`, `run_update`, `write_nfc_card`) print their
 confirmation prompt first: type `yes` to run them. Run `call` in a terminal; with stdin piped it says no.
 
 ---
@@ -263,7 +263,7 @@ Expect Update All on the TV within seconds, and the call returning while it runs
 ## 12. The second MiSTer (the SuperStation One)
 
 First record its Zaparoo version (`check` prints it, and `doctor` has a `version` line). The first
-SuperStation One seen (2026-12-22) ran 2.6.2, below the 2.20.0 this server needs. If it still does, run
+SuperStation One seen (2026-12-22) ran 2.6.2, below the 2.21.0 this server needs. If it still does, run
 `doctor` and `call get_status`, confirm that what they leave out matches what fails (**Z-VERSIONS**), then
 run Update All on it. If it has a Core below 2.25.0 on firmware 20261203 or later, launch an NES or SNES
 game and look at the screen before updating: a core with no game confirms **Z-SLOT**.
@@ -371,3 +371,31 @@ again, with nothing restarted. With it off, `doctor`'s `access` line should read
 
 - Confirms **Z-REFUSED** (the kiosk mode path) and, again, **Z-LEGACY** and **Z-LEGACY-CAPS**. The API
   key's 401 is not tried here.
+
+## 17. Save and load a state
+
+Needs someone watching the TV, and Zaparoo Core 2.21.0 or later. Use a game with nothing you want to keep in
+save-state slot 4: the save replaces it. Launch an SNES or GBA game, get past its title screen, then run:
+
+```sh
+mcp-server-misterfpga call get_status host=Office       # record now_playing.controls
+mcp-server-misterfpga call save_state host=Office slot=4
+```
+
+Record what the TV showed (Main's source says "Saving the state") and whether
+`/media/fat/savestates/<core>/` has a new file. Play on until the picture is clearly different, then run:
+
+```sh
+mcp-server-misterfpga call load_state host=Office slot=4
+```
+
+Record what the TV showed, and whether the game went back to the saved spot. Then:
+
+1. Repeat both with a game started from the MiSTer's own menu.
+2. In a Genesis game (a core without save states), record `controls` (Zaparoo's source says `save_state` is listed
+   all the same) and call `save_state slot=4`: it should be refused, saying the core has no save states.
+3. Record whether any game lists `save_ram`. If one does, save inside the game, call `save_state` with no `slot`, and
+   record what the TV showed and whether the file in `/media/fat/saves/<core>/` changed.
+4. With attract mode running, call `save_state slot=4`: it should be refused, and the demo should go on.
+
+- Confirms **Z-CONTROL**.
