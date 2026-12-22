@@ -145,3 +145,56 @@ async def test_one_mister_off_doesnt_hide_the_other(sim, tmp_path, backup_dir):
         assert body["results"][0]["outcome"] == "done" and office(sim).device.core == "MENU"
     finally:
         await c.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("null_id", [True, False])
+async def test_encryption_required_is_kept_and_retried(sim, monkeypatch, null_id):
+    """Core sends -32002 with a null id; a reply carrying the request's own id means the same."""
+    monkeypatch.setattr(zaparoo, "BACKOFF_MAX", 0.1)
+    fake = office(sim).zaparoo
+    fake.encryption, fake.refusal_has_null_id = True, null_id
+    c = await started(fake.port)
+    states: list[bool] = []
+    c.add_state_listener(states.append)
+    try:
+        for words in ("-32002", "kiosk mode", "encryption", "DESIGN §1.4"):
+            assert words in (c.error or "")
+        assert not c.connected
+        with pytest.raises(Unavailable, match="kiosk mode"):
+            await c.call("media")
+        await wait_until(lambda: fake.refusals >= 2)
+        assert not c.connected and states == [] and "kiosk mode" in (c.error or "")
+        fake.encryption = False
+        await wait_until(lambda: c.connected)
+        assert c.error is None and c.refusal is None and c.version == "2.25.0"
+    finally:
+        await c.stop()
+
+
+async def test_encryption_turned_on_mid_connection_is_the_same_refusal(sim):
+    """Core checks every plaintext frame, not only the first one."""
+    fake = office(sim).zaparoo
+    c = await started(fake.port)
+    states: list[bool] = []
+    c.add_state_listener(states.append)
+    try:
+        fake.encryption = True
+        with pytest.raises(Unavailable, match="kiosk mode"):
+            await c.call("media")
+        assert not c.connected and states == [False]
+    finally:
+        await c.stop()
+
+
+async def test_a_refusal_is_forgotten_when_the_mister_goes_away(sim, monkeypatch):
+    monkeypatch.setattr(zaparoo, "BACKOFF_MAX", 0.1)
+    fake = office(sim).zaparoo
+    fake.api_key = True
+    c = await started(fake.port)
+    try:
+        assert c.refusal == "api_key"
+        await fake.stop()
+        await wait_until(lambda: c.refusal is None)
+        assert "isn't running" in (c.error or "")
+    finally:
+        await c.stop()

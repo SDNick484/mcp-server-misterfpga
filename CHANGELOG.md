@@ -18,6 +18,7 @@
 - `doctor` warns, without failing, when `[MiSTer]` in `MiSTer.ini` sets no `video_mode` (or there is no `MiSTer.ini`): MiSTer then picks the display's preferred mode from its EDID, which gave no picture through an AV receiver to a 4K TV in run 1. The hint names the fix, `set_ini key=video_mode value=0` (720p60), and says most setups need nothing.
 - `doctor`, `call` and `--version` say which build is running: `doctor` starts with an `install` line (version, commit or "commit unknown"), `--version` adds the commit when known (`0.1.0 (abc1234)`), and `doctor` and `call` warn (`call` on stderr, still running) when run from a plain install's `venv` beside a `current` release, which deploys never update. New `build.py`.
 - Alternate INI files in the SD card's `INI` folder: `mister_get_ini` lists and reads them, and `mister_set_ini` edits them (`file=INI/<name>.ini`). Two keys new in Main_MiSTer release 20261203, `remember_last_core` and `screenshot_info`, are accepted.
+- `doctor` has an `access` line with the access and capabilities Zaparoo granted this server (`clients.current`, the one method added to the allow-list; Zaparoo 2.16.0 and later). It fails when Zaparoo turns the server away, and warns when `legacy` access lacks `screenshot`.
 
 ### Changed
 
@@ -32,6 +33,7 @@
 - `attract_mode` in `mister_get_status` is right again with current MiSTer Super Attract Mode (SAM), whose engine since 2026-12-08 is a daemon, `samd`: it read `false` while SAM cycled games. When `samd`'s daemon runs, the server now asks it with one new fixed SSH command (`/media/fat/Scripts/.MiSTer_SAM/samd status`), and `attract_mode` is `null` when the answer is unclear. The older script engine is still recognized. S-ACTIVE covers both engines, and S-HANDOFF is corrected: SAM loads the kept game again only if it had muted that core.
 - An old Zaparoo Core is now named instead of failing with "Method not found". The minimum is 2.20.0 (launching by ref needs it): below it `get_status` leaves out what the version can't do and says to run Update All, `search_games` says why its results have no ref, and `doctor` has a `version` line that fails below 2.20.0 and warns below 2.25.0 (some games may open without loading on MiSTer firmware 20261203). A missing method no longer reads as a refused client in `doctor`, and the play tracker skips the catch-up with one line and keeps tracking. The simulator's Zaparoo version is settable (default 2.25.0).
 - `mister_return_to_menu` has a second way: when Zaparoo's `stop` fails or the menu isn't confirmed within 10 s, and SSH is set up, it sends the menu command over SSH once, and says which way worked. When the menu couldn't be confirmed, the answer says what was sent and no longer says the MiSTer is back in the menu.
+- When a Zaparoo setting turns this server away, `get_status`, `check`, `doctor`, and the failing tool now name it and the fix: kiosk mode or encryption (error -32002), or an API key (HTTP 401, which used to read "is this Zaparoo Core?"). A `forbidden` answer from any call says why, and `connected` now means Zaparoo has answered, not only that the socket opened. Simulator-only so far.
 
 ### Fixed
 

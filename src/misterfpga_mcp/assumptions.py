@@ -81,7 +81,17 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "high",
         note=f"partial: {RUN_1}. Answered without a key: run, stop, media, media.search, media.meta, "
         "media.active, media.history, systems, launchers, screenshot. Not called: mappings, readers, tokens; "
-        "the refusal of device.status and update.* was not tried. Steps 2 and 10 finish it.",
+        "the refusal of device.status and update.* was not tried. Steps 2 and 10 finish it. The list of methods a "
+        "legacy client may call is frozen upstream (server.go legacyAllowedMethods): later ones are refused.",
+    ),
+    Assumption(
+        "Z-REFUSED",
+        "An API key makes Core answer the WebSocket upgrade with 401. Encryption or kiosk mode lets the upgrade "
+        "through, answers any plaintext frame with error -32002 and a null id, and closes; turning kiosk mode on "
+        "also closes connected unpaired clients. A refused method is data.category 'forbidden' with a reason.",
+        "zaparoo-core v2.25.0 pkg/api/server.go (wsHandler, pairingRequired, decryptIncomingFrame, "
+        "closeUnpairedSessions, handleRequest) and server_encryption.go (encryptionRequiredErrorResponse)",
+        "high",
     ),
     Assumption(
         "Z-RUN-WAITS",
@@ -316,9 +326,11 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption(
         "Z-VERSIONS",
         "Play history and screenshots need Zaparoo Core 2.10.0, refs and listing systems 2.12.0, core names and "
-        "one history row per game 2.17.0, and launching a game by ref (media.meta's zapScript) 2.20.0; an older "
-        "Core answers a missing method with JSON-RPC -32601 and ignores unknown params.",
-        "zaparoo-core pkg/api/models, pkg/api/server.go and pkg/api/methods at each x.y.0 tag, 2.6.2 to 2.20.0",
+        "one history row per game 2.17.0, and launching a game by ref (media.meta's zapScript) 2.20.0; "
+        "doctor's clients.current 2.16.0. An older Core answers a missing method with JSON-RPC -32601 and ignores "
+        "unknown params.",
+        "zaparoo-core pkg/api/models, pkg/api/server.go and pkg/api/methods at each x.y.0 tag, 2.6.2 to 2.20.0; "
+        "clients.current (2.16.0, its access field 2.17.0) at 2.16.0 to 2.23.0",
         "high",
         note="partial: on 2026-12-22 a Core 2.6.2 answered 'Method not found' for play history and listing "
         "systems. No other old version has been tried.",

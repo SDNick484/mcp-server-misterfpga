@@ -83,7 +83,7 @@ async def _cmd_check(args: argparse.Namespace) -> int:
     if host.zaparoo.connected:
         print(f"  Zaparoo Core {host.zaparoo.version}: ok")
     else:
-        print(f"  Zaparoo: {host.zaparoo.error}")
+        print(f"  Zaparoo: {host.zaparoo.error or 'connected, but no answer yet'}")
     await host.zaparoo.stop()
 
     ssh: SshSettings | None = existing.ssh if existing else None

@@ -247,6 +247,7 @@ class MisterHost:
                 "be read over SSH. mister_get_status says what is wrong."
                 if self.zaparoo.connected
                 else f"Couldn't check what {self.name} is running: neither Zaparoo nor SSH answered."
+                + (f" {self.zaparoo.error}" if self.zaparoo.refusal else "")
             )
         return f"the {core} core" if core != MENU_CORE else None
 
@@ -341,7 +342,8 @@ class MisterHost:
                 )
         else:
             why = self.zaparoo.error or f"Zaparoo on {self.name} isn't connected yet."
-            hint = "" if SETUP_HINT in why else f" {SETUP_HINT}"
+            # A refusal comes from an installed Zaparoo, and says what to change itself.
+            hint = "" if SETUP_HINT in why or self.zaparoo.refusal else f" {SETUP_HINT}"
             limits_.append(f"{why}{hint} Without it: no search, launching, history, screenshots or NFC.")
         if self.shell is None:
             limits_.append(
@@ -508,6 +510,8 @@ class MisterHost:
         ways = ["Zaparoo's stop"] if via_zaparoo and stop_error is None else []
         pipe_error: MisterError | None = None
         if not confirmed and (self.shell is not None or not via_zaparoo):
+            if self.shell is None and self.zaparoo.refusal:
+                self.zaparoo.require()  # raises with the setting to change, which beats "set up SSH"
             try:
                 await self._ssh("Returning to the menu without Zaparoo").run(Command.MENU)  # ASSUMPTION M-CMD
             except MisterError as exc:

@@ -29,13 +29,20 @@ from . import build, versions
 from .assumptions import ASSUMPTIONS
 from .backup import slug
 from .config import Settings
-from .errors import MethodMissing, MisterError, ZaparooError
+from .errors import Forbidden, MethodMissing, MisterError, ZaparooError
 from .host import MisterHost
 from .ini import IniFile
 from .logsafe import redact
 from .ssh import SD, Command
+from .zaparoo import KIOSK_OFF, Refusal
 
 Level = Literal["ok", "warn", "fail", "skip"]
+
+REFUSAL_FIX: dict[Refusal, str] = {
+    "api_key": "Remove api_keys from Zaparoo's auth.toml on the MiSTer (docs/DESIGN.md §1.4).",
+    "pairing": f"{KIOSK_OFF[0].upper()}{KIOSK_OFF[1:]}, or set encryption off in Zaparoo's settings "
+    "(docs/DESIGN.md §1.4).",
+}
 
 
 @dataclass
@@ -97,6 +104,33 @@ def _check_version(r: Report, host: str, version: str | None) -> None:
         r.add("zaparoo", "version", "ok", f"Zaparoo Core {version}")
 
 
+async def _check_access(r: Report, h: MisterHost, recorded: dict[str, Any]) -> None:
+    """What Zaparoo actually granted this unauthenticated client (ASSUMPTION Z-LEGACY-CAPS)."""
+    if versions.older_than(h.zaparoo.version, versions.ACCESS):
+        r.add("zaparoo", "access", "skip", f"Zaparoo Core reports it from {versions.dotted(versions.ACCESS)}")
+        return
+    try:
+        answer = await h.zaparoo.call("clients.current")
+    except MethodMissing as exc:
+        r.add("zaparoo", "access", "skip", str(exc))
+        return
+    recorded["clients.current"] = answer
+    info = answer if isinstance(answer, dict) else {}
+    access = str(info.get("access") or "not reported")
+    granted = [str(c) for c in info.get("capabilities") or []]
+    detail = f"{access}; capabilities: {', '.join(granted) or 'none'}"
+    if access == "legacy" and "screenshot" not in granted:
+        r.add(
+            "zaparoo",
+            "access",
+            "warn",
+            f"{detail}. screenshot isn't among them, so mister_take_screenshot will be refused",
+            versions.UPDATE,
+        )
+    else:
+        r.add("zaparoo", "access", "ok", detail)
+
+
 async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Path | None) -> Report:
     r = Report(h.name)
     s = h.settings
@@ -120,18 +154,21 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                 await h.zaparoo.tried.wait()
         except TimeoutError:
             pass
-        if not h.zaparoo.connected:
+        if h.zaparoo.refusal is not None:  # it is Zaparoo, and it is saying no
+            r.add("zaparoo", "access", "fail", h.zaparoo.error or "refused", REFUSAL_FIX[h.zaparoo.refusal])
+        elif not h.zaparoo.connected:
             r.add(
                 "zaparoo",
                 "WebSocket API",
                 "fail",
-                h.zaparoo.error or "no connection",
+                h.zaparoo.error or "no answer",
                 "Check zaparoo_port, and that this is Zaparoo Core (http://<mister>:7497/app/ should open).",
             )
         else:
             r.add("zaparoo", "WebSocket API", "ok", f"Zaparoo Core {h.zaparoo.version or '(version unknown)'}")
             _check_version(r, h.name, h.zaparoo.version)
             try:
+                await _check_access(r, h, recorded)
                 media = await h.zaparoo.call("media")
                 recorded["media"] = media
                 db = media.get("database", {}) if isinstance(media, dict) else {}
@@ -156,15 +193,19 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                     # An old Zaparoo lacks some of these: the version line has said so, and the rest still run.
                     with contextlib.suppress(MethodMissing):
                         recorded[method] = await h.zaparoo.call(method, params)
-            except ZaparooError as exc:
-                r.add(
-                    "zaparoo",
-                    "legacy access",
-                    "fail",
-                    str(exc),
-                    "Zaparoo refused an unauthenticated client. Is encryption or an API key turned on in its "
-                    "config.toml? This server needs it off on MiSTer (docs/DESIGN.md §1.4).",
-                )
+            except (Forbidden, ZaparooError) as exc:
+                # An error with another category is a failed call, not a refusal. Core before 2.20.0 sends none.
+                if isinstance(exc, ZaparooError) and exc.category is not None:
+                    r.add("zaparoo", "read-only calls", "fail", str(exc))
+                else:
+                    r.add(
+                        "zaparoo",
+                        "legacy access",
+                        "fail",
+                        str(exc),
+                        "Zaparoo refused this unauthenticated client. Check that kiosk mode and encryption are off "
+                        "and that no API key is configured (docs/DESIGN.md §1.4).",
+                    )
             except MisterError as exc:  # a timeout or a lost connection is not a refusal
                 r.add("zaparoo", "read-only calls", "fail", str(exc))
         await h.zaparoo.stop()

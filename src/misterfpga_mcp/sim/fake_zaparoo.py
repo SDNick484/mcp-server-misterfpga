@@ -6,6 +6,8 @@ not a mock of our own code. It follows Zaparoo's documented contract
 (docs/api/*.md in zaparoo-core): response and notification shapes, the
 ``data.category`` on run errors, ``ping``/``pong``, and the legacy-access
 rules (methods a remote unauthenticated client may not call are refused).
+Its switches turn an unauthenticated client away as Core's settings do
+(ASSUMPTION Z-REFUSED): ``api_key``, ``encryption``, and ``set_kiosk``.
 
 It also records every method it receives, so tests can assert what the server
 did *not* send.
@@ -47,6 +49,7 @@ METHODS_SINCE = {
     "screenshot": (2, 10, 0),
     "media.meta": (2, 12, 0),
     "launchers": (2, 12, 0),
+    "clients.current": (2, 16, 0),
 }
 
 
@@ -67,6 +70,12 @@ class FakeZaparoo:
         self.version = "2.25.0"  # set before a client connects: the client reads it once per connection
         self.background: dict[str, Any] | None = None  # the track in the background audio slot
         self.silent = False  # True: accept frames but never answer (a hung Core)
+        self.api_key = False  # True: the upgrade is answered with 401
+        self.encryption = False  # True: a plaintext frame is answered with -32002, and the socket closed
+        self.kiosk = False  # set_kiosk() changes it
+        self.refusal_has_null_id = True  # as Core sends -32002; False puts the request's id on it
+        self.refusals = 0
+        self.capabilities = ["input", "profiles.manage", "screenshot", "settings.write"]  # MiSTer's legacy grant
         # method -> result to answer with instead of the simulated one: replays a real MiSTer's recorded
         # answers (doctor --dump) through the server's parsing code (tests/test_recorded.py).
         self.recorded: dict[str, Any] = {}
@@ -97,6 +106,12 @@ class FakeZaparoo:
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
+
+    async def set_kiosk(self, on: bool) -> None:
+        """The lock. Turning it on also closes the unpaired clients already connected."""
+        self.kiosk = on
+        if on:
+            await self.drop_connections()
 
     async def drop_connections(self) -> None:
         """Close every client connection, as a Core restart would."""
@@ -169,7 +184,22 @@ class FakeZaparoo:
         token = self.device.scan(uid)
         await self.notify("tokens.added", token)
 
-    async def _ws(self, request: web.Request) -> web.WebSocketResponse:
+    @property
+    def _pairing_required(self) -> bool:
+        return self.encryption or self.kiosk
+
+    async def _refuse(self, ws: web.WebSocketResponse, frame: str) -> None:
+        self.refusals += 1
+        req_id = None
+        if not self.refusal_has_null_id and frame != "ping":
+            req_id = json.loads(frame).get("id")
+        err = {"code": -32002, "message": "encryption required for remote connections"}
+        await ws.send_str(json.dumps({"jsonrpc": "2.0", "id": req_id, "error": err}))
+        await ws.close()
+
+    async def _ws(self, request: web.Request) -> web.StreamResponse:
+        if self.api_key and not self._pairing_required:  # with pairing required, the first frame decides instead
+            return web.Response(status=401, text="Unauthorized: API key required")
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self._sockets.add(ws)
@@ -177,6 +207,9 @@ class FakeZaparoo:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     continue
+                if self._pairing_required:
+                    await self._refuse(ws, msg.data)
+                    break
                 if msg.data == "ping":
                     self.pings += 1
                     await ws.send_str("pong")
@@ -241,11 +274,14 @@ class FakeZaparoo:
         if method in self.recorded:
             return self.recorded[method]
         if method in LEGACY_REFUSED:
-            raise RpcError("not permitted for this client")
+            raise RpcError("not permitted for this client", data={"category": "forbidden", "reason": "role"})
         if method in METHODS_SINCE and self._older(METHODS_SINCE[method]):
             raise RpcError("Method not found", code=-32601)
         if method == "version":
             return {"version": self.version, "platform": "mister"}
+        if method == "clients.current":
+            access = {} if self._older((2, 17, 0)) else {"access": "legacy"}
+            return {**access, "paired": False, "role": None, "capabilities": list(self.capabilities)}
         if method == "media":
             return {
                 "database": {"exists": True, "indexing": False, "optimizing": False, "totalMedia": len(d.media)},

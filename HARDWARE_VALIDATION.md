@@ -339,3 +339,24 @@ again once it has finished (leave the "Press any key" screen first): it should g
 both files.
 
 - Confirms **S-SCRIPT**. Record the `ps` line.
+
+## 16. Kiosk mode turns this server away
+
+With the server connected (an MCP client that stays open, or the Alpine service: `call` starts a new
+server each time, so it can't show the recovery). On the MiSTer, turn kiosk mode on in the Zaparoo app
+(Settings, Kiosk mode). Then run, from the server's machine:
+
+```sh
+mcp-server-misterfpga check --host <ip>
+mcp-server-misterfpga doctor --host Office
+mcp-server-misterfpga call get_status host=Office
+```
+
+and ask the connected client for `mister_get_status`. Record the sentences: each should name kiosk mode
+and encryption and error -32002, and never "is this Zaparoo Core?". Then turn kiosk mode off at the
+MiSTer. Within a few seconds the connected client's `mister_get_status` should show Zaparoo connected
+again, with nothing restarted. With it off, `doctor`'s `access` line should read `legacy` with
+`screenshot` among the capabilities; record it.
+
+- Confirms **Z-REFUSED** (the kiosk mode path) and, again, **Z-LEGACY** and **Z-LEGACY-CAPS**. The API
+  key's 401 is not tried here.

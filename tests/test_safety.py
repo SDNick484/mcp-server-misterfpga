@@ -28,10 +28,25 @@ pytestmark = pytest.mark.anyio
 def test_the_zaparoo_allow_list_is_exactly_this():
     # Widening this is a deliberate, reviewed change: update DESIGN.md §8 and this test together.
     expected = {
-        "version", "media", "media.search", "media.meta", "media.active", "media.history", "media.history.top",
-        "systems", "launchers", "run", "stop", "screenshot", "readers", "readers.write", "mappings",
-        "mappings.new", "tokens",
-    }  # fmt: skip
+        "version",
+        "clients.current",
+        "media",
+        "media.search",
+        "media.meta",
+        "media.active",
+        "media.history",
+        "media.history.top",
+        "systems",
+        "launchers",
+        "run",
+        "stop",
+        "screenshot",
+        "readers",
+        "readers.write",
+        "mappings",
+        "mappings.new",
+        "tokens",
+    }
     assert expected == ALLOWED_METHODS
     for never in ("settings.update", "device.power.reboot", "update.apply", "input.keyboard", "media.generate"):
         assert never not in ALLOWED_METHODS
