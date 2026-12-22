@@ -13,6 +13,7 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -39,6 +40,7 @@ CONFIRM_SECONDS = 10.0
 CARD_FRESH = timedelta(minutes=2)
 _UID = re.compile(r"[0-9a-f]{4,64}")
 _SYSTEM_ID = re.compile(r"[A-Za-z0-9_+-]{1,40}")
+_SAMD_DAEMON = re.compile(r"(\S*/)?samd daemon(\s.*)?")  # one process's arguments; not `samd index`, `samd status`, ...
 
 
 # --- result shapes --------------------------------------------------------------------------
@@ -176,10 +178,31 @@ class MisterHost:
         return await self._ssh_text(Command.CORENAME)  # ASSUMPTION M-CORENAME
 
     async def attract_mode(self) -> bool | None:
+        """Whether MiSTer Super Attract Mode (SAM) is cycling games; None when that can't be told.
+
+        SAM's old script engine has a loop_core process only while it cycles games, so seeing the process is the
+        answer. Its current engine, samd, is a daemon that also runs while SAM waits for the MiSTer to go idle, so
+        there the process only says that samd can be asked. A MiSTer without SAM costs no second command.
+        """
         out = await self._ssh_text(Command.PROCESSES)
         if out is None:
             return None
-        return any("MiSTer_SAM_on.sh loop_core" in line for line in out.splitlines())  # ASSUMPTION S-ACTIVE
+        processes = [line.strip() for line in out.splitlines()]
+        if any("MiSTer_SAM_on.sh loop_core" in p for p in processes):  # ASSUMPTION S-ACTIVE
+            return True
+        if not any(_SAMD_DAEMON.fullmatch(p) for p in processes):
+            return False
+        return self._samd_active(await self._ssh_text(Command.SAM_STATUS))
+
+    @staticmethod
+    def _samd_active(status: str | None) -> bool | None:
+        """``active`` from `samd status`, or None for anything else: samd is there, so a bad answer is not a no."""
+        try:
+            answer = json.loads(status or "")
+        except ValueError:
+            return None
+        active = answer.get("active") if isinstance(answer, dict) else None
+        return active if isinstance(active, bool) else None
 
     async def free_space_mb(self) -> int | None:
         out = await self._ssh_text(Command.FREE_SPACE)

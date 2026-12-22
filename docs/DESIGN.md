@@ -73,12 +73,16 @@ sources point to a simpler and safer split.
    - Update_All defaults to `autoreboot = true`, which is why `run_update` is destructive (§6).
 6. **The attract mode to filter is MiSTer Super Attract Mode (SAM).** Its `gametimer` defaults to
    180 s, so a 60-second minimum session (Batocera's filter) won't catch it.
-   - SAM runs its game loop as `MiSTer_SAM_on.sh loop_core`. Its own `there_can_be_only_one`
-     finds itself that way.
-   - So "a game started while that process exists" marks an attract launch.
-   - With `playcurrentgame=yes`, SAM kills itself and *reloads* the game when you pick up a
-     controller. That produces a fresh `media.started` after SAM has gone, which gets logged as
-     real play. It's the same shape as Batocera's START-on-screensaver case.
+   - Since 2026-12-08 (`d508723`) SAM's only engine is a daemon, `samd`. It also runs while SAM
+     waits for the MiSTer to go idle, so its process proves nothing; `samd status` prints JSON
+     whose `active` says whether it is showing games. Before that, SAM ran its game loop as
+     `MiSTer_SAM_on.sh loop_core`, a process that exists only while it cycles.
+   - So "a game started while either check says yes" marks an attract launch.
+   - Start on a controller keeps the game and ends SAM's session. SAM *reloads* the game only if it
+     had muted that core (`mute=core`, music, or its mute key): that produces a fresh
+     `media.started`, the same shape as Batocera's START-on-screensaver case. With SAM's default
+     `mute=Yes` nothing is loaded, so no `media.started` marks the start of real play, and the
+     tracker's filter (§10) can't rely on one.
 7. **`stop` returns to the menu.** The API's `stop` calls `StopActiveLauncher(StopForMenu)`. For
    an FPGA core (no tracked process), that falls through to `ReturnToMenu()` → `LaunchMenu()`. So
    `return_to_menu` needs nothing else.
@@ -238,7 +242,7 @@ class HostStatus(TypedDict):
     ssh: BackendState | None     # None when not configured
     now_playing: NowPlaying | None  # {ref, game, system, system_name, started, source}
     core: str | None             # /tmp/CORENAME ("MENU" in the menu); needs SSH
-    attract_mode: bool | None    # SAM's loop running; needs SSH
+    attract_mode: bool | None    # SAM cycling games; None: can't tell; needs SSH
     library: Library | None      # {indexed, indexing, total_media}
     free_space_mb: int | None    # /media/fat; needs SSH
     capabilities: list[str]
@@ -436,6 +440,9 @@ games".
   `shlex.quote`d:
   - `cat /tmp/CORENAME`
   - `ps -o args`, parsed locally, for SAM
+  - `/media/fat/Scripts/.MiSTer_SAM/samd status`, only when that list shows `samd`'s daemon: a
+    read of its state, which changes nothing. It runs a file from the SD card as root, but SAM
+    already starts that same file as root to get the daemon, so this trusts nothing new
   - `df -k /media/fat`
   - `hostname`
   - `echo load_core /media/fat/menu.rbf > /dev/MiSTer_cmd` (the menu fallback)
@@ -531,8 +538,8 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | M-CORENAME | `/tmp/CORENAME` holds the running core, `MENU` in the menu | Zaparoo `mister/config` | high |
 | M-PATHS | Saves in `/media/fat/saves`, states in `/media/fat/savestates` | MiSTer conventions | medium |
 | M-SSH | root SSH on 22 with key auth once `/root/.ssh` is mode 700 (stock is 775; a Linux update removes the key) | MiSTer Linux docs; run 1 | medium |
-| S-ACTIVE | SAM is attracting ⇔ a `MiSTer_SAM_on.sh loop_core` process exists | SAM's `there_can_be_only_one` | medium |
-| S-HANDOFF | With `playcurrentgame=yes`, SAM exits and reloads the game (a new `media.started`) | `MiSTer_SAM_on.sh` `play_or_exit` | medium |
+| S-ACTIVE | SAM is attracting ⇔ `samd status` says `active: true`, or (before 2026-12-08) a `MiSTer_SAM_on.sh loop_core` process exists | samd's `cmdClient` and `status` | high |
+| S-HANDOFF | Start (or, with `playcurrentgame=yes`, input SAM has no action for) ends SAM's session and keeps the game; it is reloaded (a new `media.started`) only if SAM had muted its core | samd's `react` and `finish` | medium |
 | U-REBOOT | update_all may reboot (`autoreboot` defaults to true) | Update_All `config.py` | high |
 | H-SS1 | The SuperStation One runs MiSTer Linux with the same paths and Zaparoo support | none | low |
 

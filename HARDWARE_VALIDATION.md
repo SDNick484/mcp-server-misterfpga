@@ -202,12 +202,26 @@ second's `copied` to be 0. Compare a save with the MiSTer's copy (`cmp`).
 
 ## 9. Attract mode
 
-Start MiSTer Super Attract Mode (Scripts → MiSTer_SAM_on, or let the menu idle). While it cycles
-games, `call get_status` should show `attract_mode: true`. With `playcurrentgame=yes` in
-`MiSTer_SAM.ini`, pick up a controller: SAM exits and the game reloads. `attract_mode` should then
-be `false` with the same game playing.
+Needs MiSTer Super Attract Mode (SAM). Over SSH on the MiSTer, record its version and its processes:
 
-- Confirms **S-ACTIVE**, **S-HANDOFF** (`serve -v`: a new `media.started` after SAM's exit).
+```sh
+/media/fat/Scripts/.MiSTer_SAM/samd version     # "not found": a SAM from before 2026-12-08, the script engine
+ps -o args | grep -E '[s]amd|[l]oop_core'       # current SAM: "samd daemon", also while it is idle
+```
+
+1. **Idle.** With SAM installed and enabled but not showing games (press a button, stay in the menu),
+   `call get_status` should show `attract_mode: false`, and `samd status` on the MiSTer
+   `"active":false`.
+2. **Playing.** Start SAM (Scripts → MiSTer_SAM_on, or let the menu idle). While it cycles games,
+   `call get_status` should show `attract_mode: true`, and `samd status` `"active":true`.
+3. **Handoff.** While SAM shows a game, press Start on a controller. The game should stay, and
+   `attract_mode` should then be `false` with the same game playing. Run it with `serve -v` twice: with
+   SAM's default `mute="Yes"` the game should not be loaded again (no new `media.started`), and with
+   `mute="Core"` in `MiSTer_SAM.ini` it should be (one new `media.started`).
+
+`attract_mode: null` while SAM is installed is a finding: record what `samd status; echo $?` prints.
+
+- Confirms **S-ACTIVE** (1 and 2, for the engine you have), **S-HANDOFF** (3).
 
 ## 10. NFC
 

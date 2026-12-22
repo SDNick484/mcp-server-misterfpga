@@ -51,6 +51,7 @@ class Command(enum.Enum):
 
     CORENAME = "cat /tmp/CORENAME"  # ASSUMPTION M-CORENAME
     PROCESSES = "ps -o args"  # ASSUMPTION S-ACTIVE (busybox ps; MiSTer_SAM parses the same output)
+    SAM_STATUS = "/media/fat/Scripts/.MiSTer_SAM/samd status"  # ASSUMPTION S-ACTIVE (a read; changes nothing)
     FREE_SPACE = "df -k /media/fat"
     HOSTNAME = "hostname"
     MENU = "echo load_core /media/fat/menu.rbf > /dev/MiSTer_cmd"  # ASSUMPTION M-CMD

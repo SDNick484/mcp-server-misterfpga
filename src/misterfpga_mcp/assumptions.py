@@ -245,17 +245,28 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     ),
     Assumption(
         "S-ACTIVE",
-        "MiSTer Super Attract Mode is cycling games exactly while a process with 'MiSTer_SAM_on.sh loop_core' "
-        "in its arguments exists (visible to busybox 'ps -o args').",
-        "MiSTer_SAM MiSTer_SAM_on.sh there_can_be_only_one()",
-        "medium",
+        "MiSTer Super Attract Mode's current engine is a daemon ('samd daemon' in busybox 'ps -o args') that also "
+        "runs while SAM is idle; '/media/fat/Scripts/.MiSTer_SAM/samd status' prints one JSON object and exits 0, "
+        "and SAM is cycling games exactly while its 'active' is true. The script engine it replaced on 2026-12-08 "
+        "cycles games exactly while a process with 'MiSTer_SAM_on.sh loop_core' in its arguments exists.",
+        "MiSTer_SAM ec54639 samd/cmd/samd/main.go cmdClient(), samd/internal/daemon/daemon.go status(), "
+        "MiSTer_SAM_on.sh samd_daemon() and samd_playing(); script engine: d508723^ MiSTer_SAM_on.sh",
+        "high",
+        note="Read in samd's Go source; the samd binary was not run. 'active' covers a whole session, so it is also "
+        "true while SAM picks its first game, plays a video, is paused, or is still loading the menu on its way out.",
     ),
     Assumption(
         "S-HANDOFF",
-        "With playcurrentgame=yes, picking up a controller during attract mode stops SAM and reloads the game, "
-        "producing a new media.started after the loop_core process is gone.",
-        "MiSTer_SAM MiSTer_SAM_on.sh play_or_exit",
+        "During attract mode, Start on a controller ends SAM's session and keeps the game; input SAM has no action "
+        "for keeps it only with playcurrentgame=yes, and otherwise loads the menu. S-ACTIVE's check then says no, "
+        "though samd itself keeps running. SAM loads the kept game again, producing a new media.started, only if it "
+        "had muted that core (mute=core, music, or its mute key); with other settings nothing is loaded.",
+        "MiSTer_SAM ec54639 samd/internal/session/session.go react() and finish(); script engine: d508723^ "
+        "MiSTer_SAM_on.sh handle_joy_activity and play_or_exit",
         "medium",
+        note="Corrected from 'picking up a controller stops SAM and reloads the game': neither engine reloads it with "
+        "SAM's default mute=Yes. That Zaparoo reports a reload as a new media.started is inferred. samd sends the "
+        "reload just before 'active' turns false.",
     ),
     Assumption(
         "U-REBOOT",
