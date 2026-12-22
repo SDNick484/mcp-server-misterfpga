@@ -206,9 +206,9 @@ per-call `dry_run`.
 ```json
 {
   "hosts": [
-    {"host": "192.168.1.70", "name": "Office", "model": "MiSTer Pi",
+    {"host": "192.0.2.70", "name": "Office", "model": "MiSTer Pi",
      "ssh": {"key": "~/.ssh/mister_ed25519", "host_key": "ssh-ed25519 AAAA..."}},
-    {"host": "192.168.1.71", "name": "Family Room", "model": "SuperStation One",
+    {"host": "192.0.2.71", "name": "Family Room", "model": "SuperStation One",
      "manufacturer": "Retro Remake"}
   ],
   "backup_dir": "/mnt/backups/mister-saves",

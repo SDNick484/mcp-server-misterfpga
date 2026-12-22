@@ -34,7 +34,7 @@ from misterfpga_mcp.track import (
 from .conftest import office, wait_until
 
 T0 = datetime(2026, 10, 24, 19, 0, tzinfo=UTC)
-OFFICE = HostSettings("192.168.1.70", name="Office", model="MiSTer Pi")
+OFFICE = HostSettings("192.0.2.70", name="Office", model="MiSTer Pi")
 SM = Session("Super Metroid", "SNES", "/media/fat/games/SNES/Super Metroid (USA).sfc", T0)
 SONIC = Session("Sonic the Hedgehog", "Genesis", "/media/fat/games/Genesis/Sonic.md", T0 + timedelta(hours=1))
 
