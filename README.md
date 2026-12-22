@@ -61,12 +61,14 @@ isn't.
 
 **After a MiSTer Linux update, SSH stops working** until you put the key back: the update removes
 `authorized_keys` and makes `/root/.ssh` group-writable again (issue #27). Everything that needs SSH
-fails (MiSTer.ini, save backups, the running core, attract mode); Zaparoo-only tools keep working.
+fails (MiSTer.ini, save backups, the running core, attract mode), and so do launches and updates, which first check
+that nothing is running. The other Zaparoo-only tools keep working.
 `get_status` lists it under that MiSTer's `limitations` (and `doctor` shows it under `ssh`) as "refused the
 SSH key". Fix it by repeating the two commands above (`ssh-copy-id`, then the `chmod`). The pinned host key
 survives an update, so no new `check` is needed.
 
-SSH is optional per MiSTer; without it, `get_status` lists what's unavailable.
+SSH is optional per MiSTer; without it, `get_status` lists what's unavailable. The running core is read over
+SSH, so without it a launch or an update can only ask Zaparoo whether a game is running, and its result says so.
 
 ### 3. Tell the server about it
 
@@ -174,7 +176,8 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
 - **`set_ini` refuses** `main` (another Main binary), `bootcore`, `shared_folder` and `debug`,
   plus array keys (`player_1_controller`, ...); values are checked against MiSTer's own table.
 - **Never guess a MiSTer.** An action that could mean either MiSTer is refused, naming both.
-- **Never replace a running game.** `launch` refuses; ending a game is its own call.
+- **Never replace a running game.** `launch` and `run_update` refuse, also when what is running can't be read
+  (SSH is set up but fails); ending a game is its own call.
 - Rate limits per MiSTer: launches and returns to the menu (4, then 1 per 15 s), screenshots,
   INI writes, NFC, and Update All (once an hour).
 

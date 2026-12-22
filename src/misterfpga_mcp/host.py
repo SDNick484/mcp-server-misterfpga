@@ -24,7 +24,7 @@ from typing_extensions import TypedDict
 from . import limits
 from .backup import BackupResult, Progress, backup_saves
 from .config import HostSettings, Settings, name_key
-from .errors import MisterError, Unavailable, ZaparooError
+from .errors import CannotTell, MisterError, Unavailable, ZaparooError
 from .ini import Change, IniFile, check_section, check_value, key_info
 from .logsafe import mask_url
 from .ratelimit import TokenBucket, refusal
@@ -204,15 +204,36 @@ class MisterHost:
         }
 
     async def busy(self) -> str | None:
-        """What's running, in words, or None in the menu. Used to refuse replacing a game."""
+        """What's running, in words, or None in the menu. Used to refuse replacing a game.
+
+        Raises CannotTell when it couldn't be read: a failed read is not the menu. Zaparoo only knows the games
+        it launched or recognized; a core opened from MiSTer's own menu shows only over SSH. A MiSTer with no SSH
+        set up therefore answers with what Zaparoo says, and callers add ``unseen_core_warning``.
+        """
         if self.zaparoo.connected:
             active = await self.active()
             if active:
                 return str(active.get("mediaName") or "a game")
+            if self.shell is None:
+                return None
         core = await self.core()
-        if core and core != MENU_CORE:
-            return f"the {core} core"
-        return None
+        if not core:
+            raise CannotTell(
+                f"Couldn't check what {self.name} is running: Zaparoo reports no game, and the running core couldn't "
+                "be read over SSH. mister_get_status says what is wrong."
+                if self.zaparoo.connected
+                else f"Couldn't check what {self.name} is running: neither Zaparoo nor SSH answered."
+            )
+        return f"the {core} core" if core != MENU_CORE else None
+
+    def unseen_core_warning(self) -> str:
+        """For an action that needed an idle MiSTer, on one whose running core can't be read at all."""
+        if self.shell is not None:
+            return ""
+        return (
+            f"SSH isn't set up for {self.name}, so only Zaparoo was asked whether something was running; a core "
+            "opened from MiSTer's own menu isn't visible to it."
+        )
 
     async def status(self) -> HostStatus:
         z = self.zaparoo
@@ -353,6 +374,7 @@ class MisterHost:
             raise MisterError(
                 "Pass exactly one of game (a ref from mister_search_games) or system (from mister_list_systems)."
             )
+        self.zaparoo.require()  # a launch goes through it, and "isn't connected" is the useful thing to say
         running = await self.busy()
         if running:
             raise MisterError(
@@ -377,7 +399,7 @@ class MisterHost:
             raise run_error(exc, self.name, what) from None
         confirmed = await self._confirm(lambda: self._is_running(media_id is not None))
         warn = "" if confirmed else f"Zaparoo accepted the launch, but {self.name} hasn't reported it running yet."
-        return _outcome(self.name, "done", f"Launched {what} on {self.name}.", warn)
+        return _outcome(self.name, "done", f"Launched {what} on {self.name}.", warn, self.unseen_core_warning())
 
     async def _is_running(self, game: bool) -> bool:
         if game:
@@ -397,9 +419,13 @@ class MisterHost:
             await asyncio.sleep(0.5)
 
     async def return_to_menu(self) -> Outcome:
-        running = await self.busy()
+        try:
+            running = await self.busy()
+        except CannotTell:
+            running = "whatever was running (it couldn't be checked)"  # the person already agreed to end it
         if running is None:
-            return _outcome(self.name, "unchanged", f"{self.name} is already in the menu.")
+            detail = f"{self.name} is already in the menu."
+            return _outcome(self.name, "unchanged", detail, self.unseen_core_warning())
         if self.dry_run:
             return _outcome(self.name, "dry_run", f"DRY RUN: would stop {running} on {self.name}.")
         self._limit(self.launch_bucket, f"stop {running}")
@@ -518,6 +544,7 @@ class MisterHost:
 
     # --- updates -----------------------------------------------------------------------------
     async def run_update(self) -> Outcome:
+        self.zaparoo.require()
         running = await self.busy()
         if running:
             raise MisterError(
@@ -535,6 +562,7 @@ class MisterHost:
             "done",
             f"Update All is running on {self.name}'s screen. It takes a few minutes, and the MiSTer may reboot "
             "when it finishes.",  # ASSUMPTION U-REBOOT
+            self.unseen_core_warning(),
         )
 
     # --- NFC ---------------------------------------------------------------------------------

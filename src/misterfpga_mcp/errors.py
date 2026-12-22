@@ -18,6 +18,10 @@ class Unavailable(MisterError):
     """A backend this call needs (Zaparoo, SSH) isn't reachable or isn't set up for that host."""
 
 
+class CannotTell(MisterError):
+    """Whether something is running on that MiSTer couldn't be read, so nothing may assume it is in the menu."""
+
+
 class ZaparooError(MisterError):
     """Zaparoo Core answered with an error. ``category`` is its error.data.category, when it sent one."""
 

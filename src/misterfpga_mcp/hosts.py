@@ -24,7 +24,7 @@ import logging
 from collections.abc import Callable
 
 from .config import HostSettings, Settings
-from .errors import MisterError
+from .errors import CannotTell, MisterError
 from .host import MisterHost
 
 log = logging.getLogger(__name__)
@@ -130,9 +130,14 @@ class HostRegistry:
         if len(pool) == 1:
             return pool
 
+        unknown: list[str] = []
+
         async def running(h: MisterHost) -> bool:
             try:
                 return await h.busy() is not None
+            except CannotTell:
+                unknown.append(h.name)
+                return False
             except MisterError:
                 return False
 
@@ -141,5 +146,10 @@ class HostRegistry:
         if len(on) > 1:
             raise MisterError(
                 f"Games are running on {_list([h.name for h in on])}; pass host to choose where to {what}."
+            )
+        if not on and unknown:
+            raise MisterError(
+                f"Couldn't check whether {_list(sorted(unknown))} is running something; pass host to choose where to "
+                f"{what}, or call mister_get_status to see what is wrong."
             )
         return on

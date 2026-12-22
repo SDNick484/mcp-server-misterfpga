@@ -269,13 +269,17 @@ class ZaparooClient:
             if not fut.done():
                 fut.set_exception(exc)
 
+    def require(self) -> Any:
+        """The open connection, or Unavailable with why there is none."""
+        if self._ws is None or not self.connected:
+            raise Unavailable(self.error or f"Zaparoo on {self.label} isn't connected yet")
+        return self._ws
+
     async def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = DEFAULT_TIMEOUT) -> Any:
         """Send one request and return its ``result``. Raises ZaparooError for an error reply."""
         if method not in ALLOWED_METHODS:
             raise ValueError(f"{method!r} is not a Zaparoo method this server sends")  # a bug, not user input
-        ws = self._ws
-        if ws is None or not self.connected:
-            raise Unavailable(self.error or f"Zaparoo on {self.label} isn't connected yet")
+        ws = self.require()
         req_id = str(uuid.uuid4())
         frame: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
         if params is not None:

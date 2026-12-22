@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- `mister_launch` and `mister_run_update` refuse when they can't read what the MiSTer is running (SSH is set up but fails, and Zaparoo reports no game), instead of taking that for the menu. `mister_return_to_menu` says it couldn't check, and without `host` asks for one. On a MiSTer with no SSH set up they still work, with a warning that only Zaparoo was asked.
+
 ### Added
 
 - Continuous deployment with [ha-deploy](https://github.com/SDNick484/ha-deploy)'s release mode: `deploy/app.toml` (the manifest, both services), `deploy/release/build.sh` (an unprivileged build of one release), and a CI `release` job (`deploy/release/rehearse.sh`) that runs a real adopt, deploy, and rollback of the server and the play tracker in an Alpine container. `python -m misterfpga_mcp` now runs the command line.
