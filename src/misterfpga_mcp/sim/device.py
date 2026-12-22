@@ -63,6 +63,7 @@ class FakeDevice:
     sam_engine: Literal["script", "samd"] | None = None
     attract: bool = False
     samd_says: tuple[str, int] | None = None  # what `samd status` answers instead (output, exit status)
+    script: bool = False  # a script from MiSTer's Scripts menu is running (core stays MENU, no game)
     scripts_run: list[str] = field(default_factory=list)
     cards_written: list[str] = field(default_factory=list)
     tokens_active: list[dict[str, Any]] = field(default_factory=list)
@@ -101,6 +102,8 @@ class FakeDevice:
             procs.append("/bin/bash /tmp/.SAM_tmp/MiSTer_SAM_on.sh loop_core")
         if self.sam_engine == "samd":
             procs.append("/media/fat/Scripts/.MiSTer_SAM/samd daemon -v")
+        if self.script:
+            procs.append("{script} /bin/bash /tmp/script -f -- root")  # ASSUMPTION S-SCRIPT
         return procs
 
     def samd_status(self) -> tuple[str, int]:

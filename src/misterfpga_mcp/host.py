@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 
 MENU_CORE = "MENU"  # ASSUMPTION M-CORENAME
 UPDATE_SCRIPT = "**mister.script:update_all.sh"  # ASSUMPTION Z-SCRIPT
+SCRIPT_PATH = "/tmp/script"  # ASSUMPTION S-SCRIPT: what Main and Zaparoo run a script from
 CONFIRM_SECONDS = 10.0
 CARD_FRESH = timedelta(minutes=2)
 _UID = re.compile(r"[0-9a-f]{4,64}")
@@ -249,13 +250,35 @@ class MisterHost:
             )
         return f"the {core} core" if core != MENU_CORE else None
 
-    def unseen_core_warning(self) -> str:
-        """For an action that needed an idle MiSTer, on one whose running core can't be read at all."""
+    async def script_running(self) -> bool:
+        """Whether a script, such as Update All, is running. It shows as no game and the menu core, so ``busy``
+        says the MiSTer is idle.
+
+        Without SSH nothing can be seen (False, and callers warn). With SSH, a process list that can't be read
+        raises CannotTell, as ``busy`` does for the core.
+        """
+        if self.shell is None:
+            return False
+        out = await self._ssh_text(Command.PROCESSES)
+        if not out:
+            raise CannotTell(
+                f"Couldn't check whether a script is running on {self.name}: the process list couldn't be read over "
+                "SSH. mister_get_status says what is wrong."
+            )
+        # A whole argument: Zaparoo's widgets run /tmp/widget_script, which is not a script to wait for.
+        return any(SCRIPT_PATH in line.split() for line in out.splitlines())  # ASSUMPTION S-SCRIPT
+
+    def unseen_core_warning(self, *, script: bool = False) -> str:
+        """For an action that needed an idle MiSTer, on one whose running core can't be read at all.
+
+        ``script``: the action also needed no script to be running, which can't be seen either.
+        """
         if self.shell is not None:
             return ""
         return (
             f"SSH isn't set up for {self.name}, so only Zaparoo was asked whether something was running; a core "
             "opened from MiSTer's own menu isn't visible to it."
+            + (" Neither is a running script, such as Update All." if script else "")
         )
 
     async def status(self) -> HostStatus:
@@ -404,6 +427,11 @@ class MisterHost:
                 f"{self.name} is running {running}. Call mister_return_to_menu for {self.name} first (that ends the "
                 "game, so unsaved progress is lost), then launch."
             )
+        if await self.script_running():
+            raise MisterError(
+                f"A script (possibly Update All) is running on {self.name} and may reboot it, which would end what you "
+                "launch. Wait for it to finish, then launch."
+            )
         if media_id is not None:
             what, script = await self.game(media_id)
         else:
@@ -422,7 +450,8 @@ class MisterHost:
             raise run_error(exc, self.name, what) from None
         confirmed = await self._confirm(lambda: self._is_running(media_id is not None))
         warn = "" if confirmed else f"Zaparoo accepted the launch, but {self.name} hasn't reported it running yet."
-        return _outcome(self.name, "done", f"Launched {what} on {self.name}.", warn, self.unseen_core_warning())
+        unseen = self.unseen_core_warning(script=True)
+        return _outcome(self.name, "done", f"Launched {what} on {self.name}.", warn, unseen)
 
     async def _is_running(self, game: bool) -> bool:
         if game:

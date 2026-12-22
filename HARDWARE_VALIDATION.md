@@ -287,3 +287,26 @@ MQTT integration: one device per MiSTer, e.g. *Office MiSTer Pi*, with the entit
 - Steps 3 and 4 confirm **Z-SESSION-TIMES** (the live session and the history entry are recognized as
   one) and, again, **Z-HISTORY**. Turn the MiSTer off: its entities go unavailable and *Activity*
   reads `off`.
+
+## 15. Launch while a script runs
+
+With SSH set up. On the MiSTer's console or over SSH, make a harmless script:
+
+```sh
+printf '#!/bin/bash\nsleep 60\necho finished > /tmp/sleep_test.done\n' > /media/fat/Scripts/sleep_test.sh
+```
+
+Start it from the MiSTer's Scripts menu, and within its 60 seconds run:
+
+```sh
+ssh root@<ip> 'ps -o args | grep tmp/script'
+mcp-server-misterfpga call launch host=Office game="<ref>"
+```
+
+`ps` should show a line with `/tmp/script` as its own word, and `launch` should refuse, saying a
+script is running. The script should carry on: after a minute `/tmp/sleep_test.done` exists. Launch
+again once it has finished (leave the "Press any key" screen first): it should go ahead. Then remove
+both files.
+
+- Confirms **S-SCRIPT**. Record the `ps` line.
+

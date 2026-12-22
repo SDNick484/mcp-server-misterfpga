@@ -269,6 +269,18 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "reload just before 'active' turns false.",
     ),
     Assumption(
+        "S-SCRIPT",
+        "A script from MiSTer's Scripts menu, or one Zaparoo shows on screen, runs from /tmp/script, so it is "
+        "running exactly while some process in busybox 'ps -o args' has /tmp/script as a whole argument. Zaparoo's "
+        "widgets use /tmp/widget_script instead.",
+        "Main_MiSTer menu.cpp (MENU_SCRIPTS_FB); zaparoo-core pkg/platforms/mister/scripts.go; mrext checks for a "
+        "running script before starting one",
+        "medium",
+        note="Read from source, not seen on a MiSTer. MiSTer's document viewer uses the same path, so it counts too. "
+        "A script run hidden by Zaparoo, or started over SSH or at boot, does not use it and is not seen. What a "
+        "launch does to a running script was not traced.",
+    ),
+    Assumption(
         "U-REBOOT",
         "Update All may reboot the MiSTer when it finishes (autoreboot defaults to true).",
         "Update_All_MiSTer src/update_all/config.py",

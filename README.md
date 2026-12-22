@@ -138,7 +138,7 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | `mister_play_history` | recently played, or most played by total time, from Zaparoo's own records | read-only |
 | `mister_get_ini` | `MiSTer.ini` (or an alternate) parsed into sections, as MiSTer reads it | read-only |
 | `mister_list_nfc` | NFC readers, card mappings, the last card scanned | read-only |
-| `mister_launch` | a game by `ref`, or a system's core with no game; confirmed running; refuses while anything runs | idempotent |
+| `mister_launch` | a game by `ref`, or a system's core with no game; confirmed running; refuses while anything runs, a script such as Update All included | idempotent |
 | `mister_return_to_menu` | end what's running (unsaved progress is lost) | destructive |
 | `mister_take_screenshot` | what the MiSTer shows, as an image | — |
 | `mister_set_ini` | one `MiSTer.ini` key, global or per core, with a backup first; `dry_run` shows the diff; warns when there are alternate INI files | idempotent |
@@ -182,7 +182,8 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
   plus array keys (`player_1_controller`, ...); values are checked against MiSTer's own table.
 - **Never guess a MiSTer.** An action that could mean either MiSTer is refused, naming both.
 - **Never replace a running game.** `launch` and `run_update` refuse, also when what is running can't be read
-  (SSH is set up but fails); ending a game is its own call.
+  (SSH is set up but fails); ending a game is its own call. `launch` also refuses while a script such as Update All
+  is running, because the script may reboot the MiSTer (seeing it needs SSH; without it, the result says so).
 - Rate limits per MiSTer: launches and returns to the menu (4, then 1 per 15 s), screenshots,
   INI writes, NFC, and Update All (once an hour).
 
@@ -509,6 +510,7 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `M-SSH` | medium | hardware-verified | root SSH with a key (once `/root/.ssh` is mode 700; lost on a Linux update), and SFTP |
 | `S-ACTIVE` | high | simulator-only | attract mode ⇔ `samd status` says `active` (current SAM), or a `loop_core` process exists (SAM before 2026-12-08) |
 | `S-HANDOFF` | medium | simulator-only | Start on a controller ends attract mode and keeps the game, which is loaded again only if SAM had muted its core |
+| `S-SCRIPT` | medium | simulator-only | a script is running ⇔ a process has `/tmp/script` as a whole argument |
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |
 | `H-SS1` | low | simulator-only | the SuperStation One behaves like any MiSTer here |
 

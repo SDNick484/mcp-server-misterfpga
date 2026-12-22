@@ -5,6 +5,7 @@
 ### Security
 
 - `mister_launch` and `mister_run_update` refuse when they can't read what the MiSTer is running (SSH is set up but fails, and Zaparoo reports no game), instead of taking that for the menu. `mister_return_to_menu` says it couldn't check, and without `host` asks for one. On a MiSTer with no SSH set up they still work, with a warning that only Zaparoo was asked.
+- `mister_launch` refuses while a script, such as Update All, is running: it looks idle (menu core, no game), but it may reboot the MiSTer and end the game just launched. The script is seen in the process list over SSH (S-SCRIPT, not yet tried on a MiSTer), and the launch is also refused when that list can't be read. Without SSH it launches, and the warning says a running script isn't visible.
 
 ### Added
 

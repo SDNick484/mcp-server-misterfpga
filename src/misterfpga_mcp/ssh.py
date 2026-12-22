@@ -2,8 +2,8 @@
 
 What SSH is for here: MiSTer.ini (Zaparoo can't edit it, and mrext Remote can't
 edit per-core sections), save backups, and three small reads Zaparoo doesn't
-offer an unauthenticated client: the running core, free space, and whether
-MiSTer Super Attract Mode is cycling games.
+offer an unauthenticated client: the running core, free space, and what the
+process list says (a running script; MiSTer Super Attract Mode cycling games).
 
 Why so locked down: the login is root, on a device that boots from that SD
 card. So:
@@ -50,7 +50,7 @@ class Command(enum.Enum):
     """Everything this server ever runs on a MiSTer. Constants only."""
 
     CORENAME = "cat /tmp/CORENAME"  # ASSUMPTION M-CORENAME
-    PROCESSES = "ps -o args"  # ASSUMPTION S-ACTIVE (busybox ps; MiSTer_SAM parses the same output)
+    PROCESSES = "ps -o args"  # ASSUMPTION S-ACTIVE, S-SCRIPT (busybox ps)
     SAM_STATUS = "/media/fat/Scripts/.MiSTer_SAM/samd status"  # ASSUMPTION S-ACTIVE (a read; changes nothing)
     FREE_SPACE = "df -k /media/fat"
     HOSTNAME = "hostname"
