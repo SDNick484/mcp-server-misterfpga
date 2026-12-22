@@ -317,8 +317,8 @@ games".
 
 **`set_ini(key, value, section="MiSTer", ini=1, host?, dry_run=False)`** `_ACT_IDEMPOTENT`
 
-- **`key`:** must be in MiSTer's own key table (`ini_vars[]` in Main_MiSTer `cfg.cpp`, 112 keys
-  at `2dd3662`), minus a deny-list:
+- **`key`:** must be in MiSTer's own key table (`ini_vars[]` in Main_MiSTer `cfg.cpp`, 114 keys
+  at `5aed6c8`, release 20261203), minus a deny-list:
   - `MAIN`: boots an alternate Main binary.
   - `SHARED_FOLDER`, `DEBUG`: a filesystem path, and debug output.
   - `BOOTCORE` (**decided, Q5**): it can make every boot skip the menu, which is surprising and
@@ -338,7 +338,14 @@ games".
   section; a missing section is created) → copy the original to
   `/media/fat/MiSTer.ini.<UTC timestamp>.bak` → write `MiSTer.ini.tmp` → rename over the
   original. The newest 10 of this server's `.bak` files are kept; older ones it made are
-  removed, and nothing else in `/media/fat` is ever deleted.
+  removed, and nothing else in `/media/fat` is ever deleted. An alternate in `INI/` keeps its
+  backups and temporary file in `INI/`; neither ends in `.ini`, so MiSTer never offers them.
+- **Flush:** the backup and the temporary file are `fsync`ed (OpenSSH's `fsync@openssh.com`)
+  before the rename, because people turn a MiSTer off at the plug. A server without the extension
+  gets the write without it. The rename itself can't be flushed over SFTP.
+- **Alternates:** with more than one INI file, the result warns that the change counts only while
+  the edited file is selected, and doesn't say it takes effect. The selection is readable only
+  through `/dev/mem`, which is not worth a wider command list.
 - **Result:** `{host, file, section, key, old, new, backup, diff, takes_effect}`. `takes_effect`
   is "next core load", since MiSTer reads the INI when a core starts. Not automatic: the server
   doesn't reload the core for you.
@@ -433,9 +440,11 @@ games".
   - `hostname`
   - `echo load_core /media/fat/menu.rbf > /dev/MiSTer_cmd` (the menu fallback)
 
-  File access is SFTP, limited to `/media/fat/MiSTer*.ini*`, `/media/fat/saves/**` and
-  `/media/fat/savestates/**`. That's enforced by resolving paths and checking prefixes before
-  every call. There's no `exec` tool, the same stance as `adb shell` on ShieldTV.
+  File access is SFTP, limited to `/media/fat/MiSTer*.ini*`, `/media/fat/INI/<name>.ini*` (no
+  deeper; the name is letters, digits, spaces, and `_ - . ( ) +`, not starting with a dot),
+  `/media/fat/saves/**` and `/media/fat/savestates/**`. That's enforced by matching normalized
+  paths against those patterns before every call. There's no `exec` tool, the same stance as
+  `adb shell` on ShieldTV.
 - **SSH trust.**
   - The host key is pinned by `check --ssh` after you confirm the fingerprint shown on screen
     (TOFU); a changed key is refused.
@@ -515,8 +524,8 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | Z-NFC | `readers.write {text}` waits for a card; mapping UIDs are normalized (no spaces/colons, lowercase); a scanned blank card shows up in `tokens`/`tokens.history` with its UID | methods.md § readers, mappings, tokens | medium |
 | Z-SCRIPT | `**mister.script:update_all.sh` runs it on screen; `run` returns once it starts | zaparoo.org `zapscript/mister.md` | low |
 | M-INI-SECTIONS | Section match rules as in `ini_get_section()` | Main_MiSTer `cfg.cpp` | high |
-| M-INI-KEYS | Key names, types and ranges from `ini_vars[]` @ `2dd3662` | `cfg.cpp` | high |
-| M-INI-APPLY | INI changes apply at the next core load | `cfg.cpp` call sites; Remote's docs | medium |
+| M-INI-KEYS | Key names, types and ranges from `ini_vars[]` @ `5aed6c8` (release 20261203) | `cfg.cpp` | high |
+| M-INI-APPLY | Changes to the selected INI file apply at the next core load; MiSTer offers `MiSTer.ini`, root `MiSTer_*.ini`, and `INI/*.ini` | `cfg.cpp` call sites and `cfg_scan_dir`; Remote's docs | medium |
 | M-INI-RENAME | Rename over an existing file is safe on the SD card's exFAT/FAT | none; our guess | low |
 | M-CMD | `/dev/MiSTer_cmd` accepts `load_core <path>` | `input.cpp` | high |
 | M-CORENAME | `/tmp/CORENAME` holds the running core, `MENU` in the menu | Zaparoo `mister/config` | high |
@@ -621,6 +630,9 @@ The build follows this design. Where the code differs, this is where, and why:
   a rule (first three candidates, then a case-insensitive sort) that the server would have to
   reproduce exactly, so a slot number risked editing the wrong file. A file name can't be wrong:
   `get_ini` lists the `MiSTer*.ini` files there are, and `file` defaults to `MiSTer.ini`.
+  Since release 20261203 alternates can also sit in `INI/`; they are listed and named as
+  `INI/<name>.ini`. MiSTer offers only the first three root alternates by name (and up to 64
+  in all); the list here isn't cut, so it can show a file MiSTer's menu doesn't.
 - **`tokens`, not `tokens.history`.** `tokens` already returns the card on the reader now and the
   last one scanned (with `scanTime`), which is all `map_nfc_card` needs, so `tokens.history` came
   off the Zaparoo allow-list.

@@ -16,6 +16,7 @@
 - Per-tool authorization (shared `remote.py`, synced from mcp-server-shared): every tool now has an authorization tier (read, everyday or costly). The costly ones, `mister_return_to_menu`, `mister_set_ini`, `mister_run_update` and `mister_write_nfc_card`, ask the person for confirmation before each call and are refused where the app can't show the prompt (today everything but the Claude Code CLI). `call` asks on the terminal.
 - `doctor` warns, without failing, when `[MiSTer]` in `MiSTer.ini` sets no `video_mode` (or there is no `MiSTer.ini`): MiSTer then picks the display's preferred mode from its EDID, which gave no picture through an AV receiver to a 4K TV in run 1. The hint names the fix, `set_ini key=video_mode value=0` (720p60), and says most setups need nothing.
 - `doctor`, `call` and `--version` say which build is running: `doctor` starts with an `install` line (version, commit or "commit unknown"), `--version` adds the commit when known (`0.1.0 (abc1234)`), and `doctor` and `call` warn (`call` on stderr, still running) when run from a plain install's `venv` beside a `current` release, which deploys never update. New `build.py`.
+- Alternate INI files in the SD card's `INI` folder: `mister_get_ini` lists and reads them, and `mister_set_ini` edits them (`file=INI/<name>.ini`). Two keys new in Main_MiSTer release 20261203, `remember_last_core` and `screenshot_info`, are accepted.
 
 ### Changed
 
@@ -26,6 +27,7 @@
 - The `dev` extra pins `ruff==0.17.8` and `mypy==2.5.0` exactly (were `>=0.6` and `>=1.11`), so a new linter release arrives as its own Dependabot PR instead of failing an unrelated one (mypy 2.5.0 reported an error in a file no open PR touched).
 - `mister_list_systems` lists only systems with games by default, and never rows with neither games nor a core (about 175 rows on a real MiSTer, about 45 usable). `include_empty=true` adds the bare cores that `mister_launch` can open, and the new `hidden` field counts, per MiSTer, what was left out (`no_games`, `unusable`). A system whose game count is unknown is kept.
 - SSH on a stock MiSTer, from hardware run 1 (issue #27): `check --ssh` prints the host key's type with its fingerprint and the `ssh-keyscan -t <type>` line that compares like with like (asyncssh negotiated RSA where OpenSSH showed Ed25519), and a refused SSH key now says both causes seen on a stock MiSTer (`/root/.ssh` group-writable, or a Linux update removed the key) with the fix for each, in the error, `get_status` limitations, and `doctor`. DESIGN §8 and the README now say what host-key pinning protects: the host keys are very likely the same on every MiSTer (one device examined), so it catches the wrong device answering, not impersonation on the LAN.
+- `mister_set_ini` warns when a MiSTer has more than one INI file, naming them: the change counts only while the edited file is the selected one, so the result no longer says it takes effect. The backup and the new file are flushed to the SD card (`fsync`) before the rename, so a power cut soon after is much less likely to leave an empty or partial INI file.
 
 ## [0.1.0]
 

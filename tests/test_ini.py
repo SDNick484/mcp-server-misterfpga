@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
+import logging
+from pathlib import Path
+from types import ModuleType
+
+import asyncssh
 import pytest
 
 from misterfpga_mcp.errors import MisterError
 from misterfpga_mcp.ini import DENIED, KEYS, IniFile, check_section, check_value, key_info
 from misterfpga_mcp.sim.fake_mister import sd_path
 
-from .conftest import error, family, office, ok
+from .conftest import connect, error, family, office, ok
 
 SAMPLE = """\
 ; my settings
@@ -129,8 +135,48 @@ def test_unknown_keys_suggest_close_ones():
 
 
 def test_the_key_table_matches_main_mister():
-    assert len(KEYS) == 112  # ini_vars[] at Main_MiSTer 2dd3662 (ASSUMPTION M-INI-KEYS)
+    assert len(KEYS) == 114  # ini_vars[] at Main_MiSTer 5aed6c8, release 20261203 (ASSUMPTION M-INI-KEYS)
     assert KEYS["VSCALE_MODE"].max == 5 and KEYS["BOOTCORE_TIMEOUT"].min == 2
+
+
+@pytest.mark.parametrize("key", ["remember_last_core", "screenshot_info"])
+def test_the_keys_new_in_20261203_are_checked(key):
+    info = key_info(key)
+    assert [check_value(info, v) for v in (0, 1)] == ["0", "1"]
+    for bad in (-1, 2, "yes"):
+        with pytest.raises(MisterError):
+            check_value(info, bad)
+
+
+def generator() -> ModuleType:
+    path = Path(__file__).parent.parent / "dev" / "gen_ini_keys.py"
+    spec = importlib.util.spec_from_file_location("gen_ini_keys", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def table(*entries: str) -> str:
+    return "ini_vars[] =\n{\n" + "".join(f"\t{e},\n" for e in entries) + "};\n"
+
+
+def test_the_generator_reads_literal_bounds_and_leaves_string_lengths():
+    src = table('{ "A", (void*)(&a), UINT8, 0, 0x10 }', '{ "S", (void*)(s), STRING, 0, sizeof(s) - 1 }')
+    assert generator().parse(src) == [("A", "UINT8", 0, 16), ("S", "STRING", 0, None)]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        '{ "A", (void*)(&a), UINT8, 0, A_MAX }',
+        '{ "A", (void*)(&a), INT16, sizeof(a), 1 }',
+        '{ "A", (void*)(&a), UINT8, 0 }',  # not an entry this can read at all
+    ],
+)
+def test_the_generator_stops_rather_than_drop_a_bound(entry):
+    with pytest.raises(SystemExit, match="A"):
+        generator().parse(table(entry))
 
 
 @pytest.mark.parametrize(
@@ -229,8 +275,126 @@ async def test_set_ini_refusals(mcp_client):
             "mister_set_ini", {"host": "Office", "key": "recents", "value": 1, "file": "MiSTer_nope.ini"}
         )
     )
-    assert "isn't a MiSTer ini file name" in error(
+    assert "isn't an ini file name" in error(
         await mcp_client.call_tool(
             "mister_set_ini", {"host": "Office", "key": "recents", "value": 1, "file": "../etc/passwd"}
         )
     )
+
+
+# --- alternates and the INI folder (ASSUMPTION M-INI-APPLY) ------------------------------------------
+NO_PROMISE = "takes effect"
+
+
+def put(sim_mister, path: str, content: str = "[MiSTer]\nrecents=0\n") -> Path:
+    local = sd_path(sim_mister.device, path)
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(content)
+    return local
+
+
+@pytest.mark.anyio
+async def test_with_one_ini_file_set_ini_says_what_it_always_did(mcp_client, configured):
+    args = {"host": "Family Room", "key": "recents", "value": 0}
+    for dry_run in (True, False):
+        body = ok(await mcp_client.call_tool("mister_set_ini", {**args, "dry_run": dry_run}))
+        assert body["warnings"] == []
+    assert body["detail"].endswith("It takes effect the next time a core loads.")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_with_several_ini_files_set_ini_names_them_and_promises_nothing(mcp_client, configured, dry_run):
+    put(office(configured), "/media/fat/INI/svideo.ini")
+    body = ok(
+        await mcp_client.call_tool(
+            "mister_set_ini", {"host": "Office", "key": "vscale_mode", "value": 2, "dry_run": dry_run}
+        )
+    )
+    (warning,) = body["warnings"]
+    assert "MiSTer.ini, MiSTer_crt.ini, INI/svideo.ini" in warning
+    assert "only while it is the selected one" in warning and "A change to MiSTer.ini" in warning
+    assert NO_PROMISE not in body["detail"]
+
+
+@pytest.mark.anyio
+async def test_one_alternate_and_no_mister_ini_is_still_two_choices(mcp_client, configured):
+    sd_path(family(configured).device, "/media/fat/MiSTer.ini").unlink()
+    put(family(configured), "/media/fat/INI/crt.ini")
+    body = ok(await mcp_client.call_tool("mister_set_ini", {"host": "Family Room", "key": "recents", "value": 1}))
+    assert "MiSTer.ini, INI/crt.ini" in body["warnings"][0] and NO_PROMISE not in body["detail"]
+
+
+@pytest.mark.anyio
+async def test_a_file_in_the_ini_folder_is_listed_read_and_set(mcp_client, configured):
+    mister = office(configured)
+    local = put(mister, "/media/fat/INI/CRT (PVM).ini")
+    put(mister, "/media/fat/INI/.hidden.ini")
+    put(mister, "/media/fat/INI/notes.txt")
+    put(mister, "/media/fat/INI/deeper/x.ini")
+    sd_path(mister.device, "/media/fat/INI/folder.ini").mkdir()
+    body = ok(await mcp_client.call_tool("mister_get_ini", {"host": "Office", "file": "INI/CRT (PVM).ini"}))
+    assert body["files"] == ["MiSTer.ini", "MiSTer_crt.ini", "INI/CRT (PVM).ini"]
+    assert body["sections"] == {"MiSTer": {"recents": "0"}}
+    body = ok(
+        await mcp_client.call_tool(
+            "mister_set_ini", {"host": "Office", "key": "recents", "value": 1, "file": "INI/CRT (PVM).ini"}
+        )
+    )
+    assert local.read_text() == "[MiSTer]\nrecents=1\n"
+    assert body["backup"].startswith("/media/fat/INI/CRT (PVM).ini.")
+    assert sd_path(mister.device, body["backup"]).read_text() == "[MiSTer]\nrecents=0\n"
+    # Nothing we leave behind ends in .ini, so MiSTer's own menu doesn't list it.
+    assert sorted(p.name for p in local.parent.glob("CRT*") if p.name.lower().endswith(".ini")) == [local.name]
+    after = ok(await mcp_client.call_tool("mister_get_ini", {"host": "Office"}))
+    assert after["files"] == ["MiSTer.ini", "MiSTer_crt.ini", "INI/CRT (PVM).ini"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("file", ["INI/../x.ini", "INI/a/b.ini", "INI/a.ini.20261013T201500Z.bak", "INI/a.ini.tmp"])
+async def test_set_ini_refuses_paths_and_backup_names_in_the_ini_folder(mcp_client, configured, file):
+    msg = error(
+        await mcp_client.call_tool("mister_set_ini", {"host": "Office", "key": "recents", "value": 1, "file": file})
+    )
+    assert "isn't an ini file name" in msg and "letters, digits, spaces" in msg
+    assert office(configured).ssh.sftp_writes == []
+
+
+@pytest.mark.anyio
+async def test_pruning_one_files_backups_leaves_a_dotted_neighbours(mcp_client, configured):
+    mister = office(configured)
+    put(mister, "/media/fat/INI/a.ini")
+    put(mister, "/media/fat/INI/a.ini.b.ini")
+    for i in range(12):
+        put(mister, f"/media/fat/INI/a.ini.202601{i + 1:02}T000000Z.bak", "old")
+    neighbour = put(mister, "/media/fat/INI/a.ini.b.ini.20250101T000000Z.bak", "old")
+    ok(
+        await mcp_client.call_tool(
+            "mister_set_ini", {"host": "Office", "key": "recents", "value": 1, "file": "INI/a.ini"}
+        )
+    )
+    ours = [p for p in neighbour.parent.glob("a.ini.2*Z.bak")]
+    assert len(ours) == 10 and neighbour.exists()
+
+
+@pytest.mark.anyio
+async def test_the_copies_are_flushed_before_the_rename(mcp_client, configured):
+    ok(await mcp_client.call_tool("mister_set_ini", {"host": "Office", "key": "recents", "value": 0}))
+    writes = office(configured).ssh.sftp_writes
+    assert [op for op, _ in writes] == ["fsync", "fsync", "rename"]
+    assert writes[0][1].endswith(".bak") and writes[1:] == [("fsync", "MiSTer.ini.tmp"), ("rename", "MiSTer.ini")]
+
+
+@pytest.mark.anyio
+async def test_a_server_that_cant_fsync_still_gets_its_file(configured, monkeypatch, caplog):
+    handler = asyncssh.sftp.SFTPServerHandler  # what the fake MiSTer advertises to the client
+    monkeypatch.setattr(handler, "_extensions", [e for e in handler._extensions if e[0] != b"fsync@openssh.com"])
+    caplog.set_level(logging.DEBUG, logger="misterfpga_mcp.ssh")
+    c = await connect()
+    try:
+        ok(await c.call_tool("mister_set_ini", {"host": "Office", "key": "recents", "value": 0}))
+    finally:
+        await c.__aexit__(None, None, None)
+    assert "recents=0" in sd_path(office(configured).device, "/media/fat/MiSTer.ini").read_text()
+    assert office(configured).ssh.sftp_writes == [("rename", "MiSTer.ini")]
+    assert any("can't fsync" in r.getMessage() and r.levelno == logging.DEBUG for r in caplog.records)

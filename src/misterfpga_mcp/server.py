@@ -113,7 +113,10 @@ System = Annotated[
 ]
 IniFileName = Annotated[
     str,
-    Field(description="MiSTer.ini, or an alternate such as MiSTer_crt.ini (mister_get_ini lists them).", max_length=60),
+    Field(
+        description="MiSTer.ini, or an alternate such as MiSTer_crt.ini or INI/crt.ini (mister_get_ini lists them).",
+        max_length=60,
+    ),
 ]
 
 
@@ -182,7 +185,7 @@ class Results(TypedDict):
 class IniView(TypedDict):
     host: str
     file: str
-    files: list[str]  # every MiSTer*.ini on that MiSTer
+    files: list[str]  # MiSTer.ini and its alternates on that MiSTer, INI/ ones as INI/<name>.ini
     sections: dict[str, dict[str, str]]  # {section: {key: value}}, keys lower-case
 
 
@@ -618,7 +621,10 @@ async def mister_take_screenshot(host: Host = None) -> CallToolResult:
 @mcp.tool(title="Change a MiSTer.ini setting", annotations=ACT_IDEMPOTENT)
 @tier(
     "costly",
-    confirm="Change this setting in the MiSTer's ini file? It takes effect the next time the MiSTer or core loads.",
+    confirm=(
+        "Change this setting in the MiSTer's ini file? It takes effect the next time the MiSTer or core loads, "
+        "if that file is the selected one."
+    ),
 )
 async def mister_set_ini(
     key: Annotated[
