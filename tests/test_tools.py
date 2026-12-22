@@ -15,7 +15,7 @@ from misterfpga_mcp import remote, server
 from misterfpga_mcp.host import MisterHost
 from misterfpga_mcp.sim.device import MENU
 
-from .conftest import ASKED, error, family, office, ok
+from .conftest import ASKED, connect, error, family, office, ok
 
 pytestmark = pytest.mark.anyio
 
@@ -243,6 +243,50 @@ async def test_launch_refuses_to_replace_a_running_game(mcp_client, configured):
     msg = error(await mcp_client.call_tool("mister_launch", {"game": "Office/102"}))
     assert "Office is running Super Metroid" in msg and "mister_return_to_menu" in msg
     assert office(configured).device.active["mediaName"] == "Super Metroid"  # untouched
+
+
+async def stop_ssh(sim) -> None:
+    """Office's SSH stops answering, with a core open that Zaparoo has no game for."""
+    office(sim).device.start_core("SNES")
+    await office(sim).ssh.stop()
+
+
+async def test_launch_refuses_when_it_cannot_tell_what_is_running(mcp_client, configured):
+    await stop_ssh(configured)
+    for args in ({"game": "Office/101"}, {"system": "ao486", "host": "Office"}):
+        msg = error(await mcp_client.call_tool("mister_launch", args))
+        assert "Couldn't check what Office is running" in msg and "mister_get_status" in msg
+    assert office(configured).device.core == "SNES"  # untouched
+
+
+async def test_run_update_refuses_when_it_cannot_tell_what_is_running(mcp_client, configured):
+    await stop_ssh(configured)
+    msg = error(await mcp_client.call_tool("mister_run_update", {"host": "Office", "confirm": True}))
+    assert "Couldn't check what Office is running" in msg
+    assert office(configured).device.scripts_run == []
+
+
+async def test_return_to_menu_when_it_cannot_tell_what_is_running(mcp_client, configured, monkeypatch):
+    monkeypatch.setattr("misterfpga_mcp.host.CONFIRM_SECONDS", 0.1)
+    await stop_ssh(configured)
+    msg = error(await mcp_client.call_tool("mister_return_to_menu", {}))
+    assert "Couldn't check whether Office is running something; pass host" in msg
+    (row,) = ok(await mcp_client.call_tool("mister_return_to_menu", {"host": "Office"}))["results"]
+    assert row["outcome"] == "done" and "it couldn't be checked" in row["detail"]
+    assert "hasn't reported being back in the menu yet" in row["warnings"][0]
+    assert office(configured).device.core == MENU
+
+
+async def test_without_ssh_a_launch_says_what_it_could_not_see(sim, tmp_path):
+    # SSH is optional, so a launch still works; Zaparoo alone can't see a core opened from the menu
+    sim.write_config(tmp_path / "config", ssh=False)
+    c = await connect()
+    try:
+        body = ok(await c.call_tool("mister_launch", {"game": "Office/101"}))
+        assert body["outcome"] == "done" and "SSH isn't set up for Office" in " ".join(body["warnings"])
+        assert "is running" in error(await c.call_tool("mister_launch", {"game": "Office/102"}))
+    finally:
+        await c.__aexit__(None, None, None)
 
 
 async def test_launch_a_core_without_a_game(mcp_client, configured):

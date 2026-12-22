@@ -78,7 +78,8 @@ software/systems engineer: be technical and concrete, with specific examples.
 - **Never guess a MiSTer** (Harmony's rule): an action without a ref or `host` acts only when
   exactly one MiSTer fits; otherwise the error names them. Refs decide; a contradicting `host` is
   an error.
-- **Never replace a running game.** `launch` refuses; `return_to_menu` (destructive) is the
+- **Never replace a running game.** `launch` refuses, also when it can't tell (`CannotTell`: a failed read is
+  not the menu); `return_to_menu` (destructive) is the
   explicit step.
 - **Tell the model what works.** New features show up in `MisterHost.capabilities()` (a
   capability when available, a limitation that says how to fix it when not), Sofabaton's model.
