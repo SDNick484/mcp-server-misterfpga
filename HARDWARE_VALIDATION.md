@@ -174,6 +174,10 @@ exists and that your comments survived.
 - Confirms **M-INI-SECTIONS**, **M-INI-KEYS**, **M-INI-APPLY** (the change shows up only after
   the core loads), and **M-INI-RENAME** (no `MiSTer.ini.tmp` left behind; the file is complete).
 - Undo it with `value=null`.
+- With an alternate selected (put a copy of `MiSTer.ini` at `INI/test.ini` if there is none, and pick
+  it in MiSTer's menu): `get_ini` lists it; `set_ini` on `MiSTer.ini` warns, naming the files, and the
+  change does nothing when a core loads; `set_ini file=INI/test.ini` does apply. MiSTer's menu lists no
+  `.bak` or `.tmp` file. Afterwards select the file you had. Finishes **M-INI-APPLY**.
 
 **Run 1 (2026-12-16, MiSTer Pi):** not the `vscale_mode` test; instead the two settings doctor asked
 for, in `[MiSTer]`: `set_ini key=recents value=1 dry_run=true` showed the diff, then `recents` and

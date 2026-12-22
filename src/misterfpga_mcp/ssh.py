@@ -11,9 +11,10 @@ card. So:
   remotely; each is a constant string. Nothing a tool receives is ever pasted
   into a command line.
 - **SFTP paths are checked before every call** (``check_path``): reads only of
-  MiSTer*.ini and the saves/savestates trees; writes only of MiSTer*.ini, its
-  .tmp and this server's .bak files; deletes only of this server's .bak files.
-  Anything else raises before a byte is sent.
+  the INI files (MiSTer*.ini in the card's root, *.ini directly in INI/) and the
+  saves/savestates trees; writes only of an INI file, its .tmp and this server's
+  .bak files; deletes only of this server's .bak files. Anything else raises
+  before a byte is sent.
 - **The host key is pinned.** A host without ``ssh.host_key`` is never
   connected to; ``check --ssh`` shows the fingerprint and saves it once you've
   confirmed it. A changed key is refused, which is what you want if the
@@ -24,6 +25,7 @@ card. So:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import enum
 import logging
 import posixpath
@@ -54,12 +56,19 @@ class Command(enum.Enum):
     MENU = "echo load_core /media/fat/menu.rbf > /dev/MiSTer_cmd"  # ASSUMPTION M-CMD
 
 
-# MiSTer.ini and its alternates (MiSTer_<name>.ini), never MiSTer_example.ini.
-INI_NAME = re.compile(r"MiSTer(_[A-Za-z0-9 _-]{1,40})?\.ini")
-_INI_PATH = re.compile(rf"{SD}/(MiSTer(?:_[A-Za-z0-9 _-]{{1,40}})?\.ini)")
-_INI_TMP = re.compile(rf"{SD}/MiSTer(?:_[A-Za-z0-9 _-]{{1,40}})?\.ini\.tmp")
-# This server's backups: MiSTer.ini.20261013T201500Z.bak
-_INI_BAK = re.compile(rf"{SD}/MiSTer(?:_[A-Za-z0-9 _-]{{1,40}})?\.ini\.\d{{8}}T\d{{6}}Z\.bak")
+# The INI files MiSTer offers (cfg_scan_dir in Main_MiSTer cfg.cpp; ASSUMPTION M-INI-APPLY):
+# MiSTer.ini, its MiSTer_<name>.ini alternates in the card's root, and any *.ini directly in the INI
+# folder. There MiSTer takes every name that doesn't start with a dot; we take a narrower character
+# set. Backups (.bak) and temporary files (.tmp) don't end in .ini, so MiSTer never lists ours.
+INI_DIR = "INI"  # under SD. The card ignores case, but this is the only spelling accepted here.
+_ROOT_INI = r"MiSTer(?:_[A-Za-z0-9 _-]{1,40})?\.ini"
+_DIR_INI = r"[A-Za-z0-9 _()+-][A-Za-z0-9 _.()+-]{0,49}\.[Ii][Nn][Ii]"
+_ANY_INI = rf"(?:{_ROOT_INI}|{INI_DIR}/{_DIR_INI})"
+INI_NAME = re.compile(_ANY_INI)  # relative to SD: "MiSTer_crt.ini" or "INI/crt.ini"
+_INI_PATH = re.compile(rf"{SD}/({_ANY_INI})")
+_INI_TMP = re.compile(rf"{SD}/{_ANY_INI}\.tmp")
+# This server's backups: MiSTer.ini.20261013T201500Z.bak, beside the file it copies
+_INI_BAK = re.compile(rf"{SD}/{_ANY_INI}\.[0-9]{{8}}T[0-9]{{6}}Z\.bak")
 SAVE_ROOTS = (f"{SD}/saves", f"{SD}/savestates")  # ASSUMPTION M-PATHS
 
 Purpose = str  # "read", "write" or "remove"
@@ -242,22 +251,45 @@ class MisterShell:
                 await self._reset(exc)
                 raise Unavailable(self.error or "SFTP failed") from None
 
-    async def list_inis(self) -> list[str]:
-        """The MiSTer*.ini files in the SD card's root (not MiSTer_example.ini), sorted."""
+    async def _ini_folder_names(self) -> list[str]:
+        """What is in the two folders INI files live in, relative to SD. A missing INI folder is normal."""
         async with self._lock:
             sftp = await self._sftp_client()
             try:
                 names = [str(n) for n in await sftp.listdir(SD)]
+                with contextlib.suppress(asyncssh.SFTPNoSuchFile):
+                    names += [
+                        f"{INI_DIR}/{e.filename!s}"
+                        async for e in sftp.scandir(f"{SD}/{INI_DIR}")
+                        if e.attrs.type != asyncssh.FILEXFER_TYPE_DIRECTORY
+                    ]
             except (OSError, asyncssh.Error) as exc:
                 await self._reset(exc)
                 raise Unavailable(self.error or "SFTP failed") from None
-        return sorted((n for n in names if is_ini_name(n)), key=lambda n: (n != "MiSTer.ini", n.lower()))
+        return names
+
+    async def list_inis(self) -> list[str]:
+        """The INI files MiSTer offers (not MiSTer_example.ini): MiSTer.ini, the root's, then INI/'s."""
+        names = await self._ini_folder_names()
+        return sorted(
+            (n for n in names if is_ini_name(n)),
+            key=lambda n: (n != "MiSTer.ini", n.startswith(f"{INI_DIR}/"), n.lower()),
+        )
+
+    async def _flush(self, f: asyncssh.SFTPClientFile) -> None:
+        """Ask the MiSTer to put the file's data on the SD card now: people turn it off at the plug."""
+        try:
+            await f.fsync()
+        except asyncssh.SFTPOpUnsupported:  # fsync@openssh.com is an OpenSSH extension
+            log.debug("%s: the SFTP server can't fsync; writing without it", self.label)
 
     async def write_replace(self, path: str, data: bytes, backup: str) -> None:
         """Copy ``path`` to ``backup``, write ``data`` to ``path``.tmp, then move it over ``path``.
 
         The backup is written first, so a failure at any later step leaves either
-        the old file or the new one in place, plus the backup.
+        the old file or the new one in place, plus the backup. Both copies are
+        fsynced before anything is renamed: without that, a power cut soon after
+        can leave the new name pointing at an empty or partial file.
         """
         check_path(path, "write")
         check_path(backup, "write")
@@ -270,8 +302,10 @@ class MisterShell:
                         old = await src.read()
                     async with sftp.open(backup, "wb") as dst:
                         await dst.write(old)
+                        await self._flush(dst)
                 async with sftp.open(tmp, "wb") as dst:
                     await dst.write(data)
+                    await self._flush(dst)
                 try:
                     await sftp.posix_rename(tmp, path)  # ASSUMPTION M-INI-RENAME
                 except asyncssh.SFTPOpUnsupported:
@@ -297,15 +331,9 @@ class MisterShell:
                 raise Unavailable(self.error or "SFTP failed") from None
 
     async def list_backups(self) -> list[str]:
-        """This server's MiSTer*.ini.<timestamp>.bak files, oldest first."""
-        async with self._lock:
-            sftp = await self._sftp_client()
-            try:
-                names = [str(n) for n in await sftp.listdir(SD)]
-            except (OSError, asyncssh.Error) as exc:
-                await self._reset(exc)
-                raise Unavailable(self.error or "SFTP failed") from None
-        return sorted(f"{SD}/{n}" for n in names if _INI_BAK.fullmatch(f"{SD}/{n}"))
+        """This server's <ini file>.<timestamp>.bak files, in the root and in INI/, oldest first per file."""
+        paths = (f"{SD}/{n}" for n in await self._ini_folder_names())
+        return sorted(p for p in paths if _INI_BAK.fullmatch(p))
 
     async def walk(self, root: str, limit: int) -> AsyncIterator[RemoteFile]:
         """Every regular file under ``root`` (one of SAVE_ROOTS), depth first. Raises past ``limit`` files."""

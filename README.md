@@ -141,7 +141,7 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | `mister_launch` | a game by `ref`, or a system's core with no game; confirmed running; refuses while anything runs | idempotent |
 | `mister_return_to_menu` | end what's running (unsaved progress is lost) | destructive |
 | `mister_take_screenshot` | what the MiSTer shows, as an image | — |
-| `mister_set_ini` | one `MiSTer.ini` key, global or per core, with a backup first; `dry_run` shows the diff | idempotent |
+| `mister_set_ini` | one `MiSTer.ini` key, global or per core, with a backup first; `dry_run` shows the diff; warns when there are alternate INI files | idempotent |
 | `mister_backup_saves` | saves and save states into a dated snapshot in your backup folder (rate-limited) | idempotent |
 | `mister_run_update` | start Update All on the MiSTer's screen (it may reboot); needs `host` and `confirm` | destructive |
 | `mister_write_nfc_card` | write a game onto the card on the reader (overwrites the card) | destructive |
@@ -169,8 +169,13 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
 - **No paths, no ZapScript, no shell.** Games launch by `ref`; the server asks Zaparoo for that
   game's own launch script. A system launch is built from a validated system id. SSH runs five
   fixed commands, nothing else.
-- **SFTP stays in its lane:** reads of `MiSTer*.ini` and `saves/`, `savestates/`; writes of
-  `MiSTer*.ini` (with a backup); deletes of this server's own old INI backups only.
+- **SFTP stays in its lane:** reads of the INI files (`MiSTer*.ini` in the card's root, `*.ini` directly
+  in `INI/`) and `saves/`, `savestates/`; writes of an INI file (with a backup); deletes of this server's
+  own old INI backups only. In `INI/` it accepts names of letters, digits, spaces, and `_ - . ( ) +` that
+  don't start with a dot (50 characters before `.ini`); MiSTer takes more, and those files aren't listed.
+- **Alternate INI files:** MiSTer can run on `MiSTer.ini` or an alternate, and which one is selected can't
+  be read without widening the command list. So when there is more than one, `set_ini` names them in a
+  warning and doesn't promise the change takes effect.
 - **No Zaparoo settings, profiles, playtime limits, device power or Zaparoo updates:** the
   methods it may send are an allow-list, pinned by a test.
 - **`set_ini` refuses** `main` (another Main binary), `bootcore`, `shared_folder` and `debug`,
@@ -495,8 +500,8 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `Z-NFC` | medium | simulator-only | `readers.write` waits for a card; UIDs are normalized; scans show in `tokens` |
 | `Z-SCRIPT` | low | simulator-only | `**mister.script:update_all.sh` runs Update All on screen |
 | `M-INI-SECTIONS` | high | simulator-only | how MiSTer matches `[sections]` |
-| `M-INI-KEYS` | high | simulator-only | the key table, from Main_MiSTer `cfg.cpp` |
-| `M-INI-APPLY` | medium | simulator-only | INI changes apply at the next core load |
+| `M-INI-KEYS` | high | simulator-only | the key table, from Main_MiSTer `cfg.cpp` (release 20261203) |
+| `M-INI-APPLY` | medium | simulator-only | changes to the selected INI file apply at the next core load; which files MiSTer offers |
 | `M-INI-RENAME` | low | hardware-verified | write-then-rename works on the SD card over SFTP |
 | `M-CMD` | high | simulator-only | `load_core` on `/dev/MiSTer_cmd` |
 | `M-CORENAME` | high | hardware-verified | `/tmp/CORENAME`, `MENU` in the menu |

@@ -45,6 +45,7 @@ class FakeMister:
         self.commands: list[str] = []
         self.rejected: list[str] = []
         self.sftp_posix_rename = True  # False: behave like an SFTP server without the OpenSSH extension
+        self.sftp_writes: list[tuple[str, str]] = []  # ("fsync" | "rename", file name), in order
         self._server: asyncssh.SSHAcceptor | None = None
 
     @property
@@ -68,7 +69,12 @@ class FakeMister:
             def posix_rename(self, oldpath: bytes, newpath: bytes) -> Awaitable[None] | None:
                 if not fake.sftp_posix_rename:
                     raise asyncssh.SFTPOpUnsupported("posix-rename not supported")
+                fake.sftp_writes.append(("rename", Path(newpath.decode()).name))
                 return super().posix_rename(oldpath, newpath)
+
+            def fsync(self, file_obj: object) -> Awaitable[None] | None:
+                fake.sftp_writes.append(("fsync", Path(str(getattr(file_obj, "name", b""), "utf-8")).name))
+                return super().fsync(file_obj)
 
         self._server = await asyncssh.listen(
             self.host,

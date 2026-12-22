@@ -180,8 +180,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     ),
     Assumption(
         "M-INI-KEYS",
-        "The keys MiSTer.ini accepts, with their types and ranges, are those in ini_vars[] (Main_MiSTer 2dd3662); "
-        "keys are case-insensitive and ';' starts a comment.",
+        "The keys MiSTer.ini accepts, with their types and ranges, are those in ini_vars[] (Main_MiSTer 5aed6c8, "
+        "release 20261203); keys are case-insensitive and ';' starts a comment.",
         "Main_MiSTer cfg.cpp ini_vars[], ini_getline()",
         "high",
         note=f"partial: {RUN_1}. set_ini accepted recents=1 and log_file_entry=1 and wrote them in place, "
@@ -190,8 +190,10 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     ),
     Assumption(
         "M-INI-APPLY",
-        "A MiSTer.ini change takes effect the next time a core loads.",
-        "Main_MiSTer user_io.cpp calls cfg_parse() at core start; mrext Remote's INI docs",
+        "A change to the selected INI file takes effect the next time a core loads. MiSTer offers MiSTer.ini, "
+        "MiSTer_*.ini in the card's root, and any *.ini not starting with a dot directly in INI/.",
+        "Main_MiSTer user_io.cpp calls cfg_parse() at core start; cfg.cpp cfg_scan_dir() at 5aed6c8; "
+        "mrext Remote's INI docs",
         "medium",
     ),
     Assumption(

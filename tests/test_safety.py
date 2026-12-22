@@ -16,7 +16,7 @@ import pytest
 from misterfpga_mcp.config import SshSettings
 from misterfpga_mcp.errors import MisterError, Unavailable
 from misterfpga_mcp.ratelimit import TokenBucket
-from misterfpga_mcp.ssh import Command, MisterShell, check_path, key_type, keyscan_type
+from misterfpga_mcp.ssh import Command, MisterShell, check_path, is_ini_name, key_type, keyscan_type
 from misterfpga_mcp.zaparoo import ALLOWED_METHODS
 
 from . import test_tools
@@ -110,6 +110,72 @@ async def test_launch_runs_exactly_the_libraries_own_zapscript(mcp_client, confi
 def test_sftp_paths_outside_the_policy_are_refused(path, purpose):
     with pytest.raises(MisterError, match="refusing"):
         check_path(path, purpose)
+
+
+@pytest.mark.parametrize("purpose", ["read", "write", "remove"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/media/fat/INI",  # the folder itself
+        "/media/fat/INI/",
+        "/media/fat/INI/../x.ini",
+        "/media/fat/INI/../linux/u-boot.ini",
+        "/media/fat/INI/a/b.ini",
+        "/media/fat/INI//a.ini",
+        "/media/fat/INI/./a.ini",
+        "/media/fat/INI/.hidden.ini",  # MiSTer skips dotfiles
+        "/media/fat/INI/..ini",
+        "/media/fat/INI/.ini",
+        "/media/fat/ini/a.ini",  # one spelling of the folder, even though the card ignores case
+        "/media/fat/Ini/a.ini",
+        "/media/fat/linux/a.ini",
+        "/media/fat/a.ini",  # the root takes only MiSTer*.ini
+        "/media/fat/INI/a.txt",
+        "/media/fat/INI/a.ini.bak",
+        "/media/fat/INI/a.ini.tmp.tmp",
+        "/media/fat/INI/a.ini\n",
+        "/media/fat/INI/a\nb.ini",
+        "/media/fat/INI/a\x00.ini",
+        "/media/fat/INI/a\tb.ini",
+        "/media/fat/INI/a\x1b.ini",
+        "/media/fat/INI/a\\b.ini",
+        "/media/fat/INI/a;reboot.ini",
+        f"/media/fat/INI/{'a' * 51}.ini",
+    ],
+)
+def test_the_ini_folder_policy_refuses(path, purpose):
+    with pytest.raises(MisterError, match="refusing"):
+        check_path(path, purpose)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "INI/../x.ini",
+        "INI/a/b.ini",
+        "INI/.x.ini",
+        "ini/x.ini",
+        "INI/x.ini.20261013T201500Z.bak",
+        "INI/x.ini.tmp",
+        "MiSTer.ini.20261013T201500Z.bak",
+        "MiSTer.ini.tmp",
+    ],
+)
+def test_backups_tmp_files_and_paths_are_not_ini_names(name):
+    assert not is_ini_name(name)
+
+
+@pytest.mark.parametrize("name", ["INI/crt.ini", "INI/CRT (PVM) v1.2.INI", "INI/MiSTer_crt.ini", f"INI/{'a' * 50}.ini"])
+def test_the_ini_folder_policy_allows(name):
+    assert is_ini_name(name)
+    for purpose in ("read", "write"):
+        assert check_path(f"/media/fat/{name}", purpose)
+    assert check_path(f"/media/fat/{name}.tmp", "write")
+    backup = f"/media/fat/{name}.20261013T201500Z.bak"
+    for purpose in ("read", "write", "remove"):
+        assert check_path(backup, purpose) == backup
+    with pytest.raises(MisterError, match="refusing"):
+        check_path(f"/media/fat/{name}", "remove")
 
 
 @pytest.mark.parametrize(

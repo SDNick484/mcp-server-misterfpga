@@ -460,7 +460,11 @@ class MisterHost:
 
     async def _ini_path(self, file: str) -> str:
         if not is_ini_name(file):
-            raise MisterError(f"{file!r} isn't a MiSTer ini file name (MiSTer.ini, or MiSTer_<name>.ini).")
+            raise MisterError(
+                f"{file!r} isn't an ini file name this server accepts: MiSTer.ini, MiSTer_<name>.ini, or "
+                "INI/<name>.ini. In INI/, the name uses only letters, digits, spaces, and _ - . ( ) +, doesn't "
+                "start with a dot, and is at most 50 characters before .ini."
+            )
         files = await self.ini_files()
         if file not in files and file != "MiSTer.ini":
             raise MisterError(f"{self.name} has no {file}. It has: {', '.join(files) or '(none)'}.")
@@ -486,21 +490,33 @@ class MisterHost:
         change = ini.set(name, info.name.lower(), new)
         what = f"{info.name.lower()} in [{name}] of {file} on {self.name}"
         warn = await self._section_warning(name)
+        # Which file is selected is only readable through /dev/mem, so we don't know it: say so instead.
+        choices = ["MiSTer.ini", *(f for f in await self.ini_files() if f != "MiSTer.ini")]
+        alternates = ""
+        if len(choices) > 1:
+            alternates = (
+                f"{self.name} has more than one INI file: {', '.join(choices)}. A change to {file} counts only "
+                "while it is the selected one."
+            )
         if not change.changed:
             unchanged = f"{what} is already {new if new is not None else 'unset'}."
-            return _outcome(self.name, "unchanged", unchanged, warn), change, None
+            return _outcome(self.name, "unchanged", unchanged, warn, alternates), change, None
         if dry_run or self.dry_run:
-            return _outcome(self.name, "dry_run", f"DRY RUN: would set {what} to {new}.", warn), change, None
+            return (
+                _outcome(self.name, "dry_run", f"DRY RUN: would set {what} to {new}.", warn, alternates),
+                change,
+                None,
+            )
         self._limit(self.ini_bucket, f"change {what}")
         shell = self._ssh("Editing MiSTer.ini")
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         backup = check_path(f"{path}.{stamp}.bak", "write")
         await shell.write_replace(path, change.text.encode(), backup)
         await self._prune_ini_backups(shell, path)
-        detail = (
-            f"Removed {what}." if new is None else f"Set {what} to {new} (was {change.old or 'unset'})."
-        ) + " It takes effect the next time a core loads."  # ASSUMPTION M-INI-APPLY
-        return _outcome(self.name, "done", detail, warn), change, backup
+        detail = f"Removed {what}." if new is None else f"Set {what} to {new} (was {change.old or 'unset'})."
+        if not alternates:
+            detail += " It takes effect the next time a core loads."  # ASSUMPTION M-INI-APPLY
+        return _outcome(self.name, "done", detail, warn, alternates), change, backup
 
     async def _section_warning(self, section: str) -> str:
         """A warning when a core section names no core installed on this MiSTer (it may be a typo)."""
@@ -517,7 +533,9 @@ class MisterHost:
         return ""
 
     async def _prune_ini_backups(self, shell: MisterShell, path: str) -> None:
-        mine = [b for b in await shell.list_backups() if b.startswith(path + ".")]
+        # Exactly this file's: INI/ names may contain dots, so "a.ini." also starts "a.ini.b.ini.<time>.bak".
+        ours = re.compile(re.escape(path) + r"\.[0-9]{8}T[0-9]{6}Z\.bak")
+        mine = [b for b in await shell.list_backups() if ours.fullmatch(b)]
         for old in mine[: -limits.INI_BACKUPS_KEPT]:
             with contextlib.suppress(MisterError):
                 await shell.remove(old)
