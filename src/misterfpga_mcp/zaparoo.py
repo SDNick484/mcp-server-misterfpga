@@ -70,6 +70,7 @@ ALLOWED_METHODS = frozenset(
         "media",
         "media.search",
         "media.meta",
+        "media.image",
         "media.active",
         "media.history",
         "media.history.top",

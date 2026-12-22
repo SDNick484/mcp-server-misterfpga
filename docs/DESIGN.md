@@ -44,6 +44,9 @@ sources point to a simpler and safer split.
    | --- | --- | --- |
    | history, screenshots, loose system ids | `media.history`, `media.history.top`, `screenshot`, `fuzzySystem` | 2.10.0 |
    | refs, listing systems | `mediaId` in results, `media.meta`, `launchers`, `isMissing` | 2.12.0 |
+   | game details, searching only favorites | `media.meta`'s tags and properties, the `user:favorite` tag | 2.12.0 |
+   | the image types in game details | `availableImageTypes` in `media.meta`'s answer | 2.14.0 |
+   | cover art at a bounded size | `maxSize` on `media.image` (the method is 2.12.0; 2.12 ignores it and 2.13 refuses it) | 2.14.0 |
    | core names, one history row per game | `misterCore`, `distinctMedia` | 2.17.0 |
    | launching by ref, NFC card writes and mappings | `zapScript` in `media.meta`'s answer | 2.20.0 |
    | the access `doctor` reports | `clients.current` (its `access` field: 2.17.0) | 2.16.0 |
@@ -163,7 +166,7 @@ deploy/alpine/    initd, run.sh, install.sh, env.example, smoke-test.sh
 | Tool | Zaparoo (legacy access) | SSH | Without that backend |
 |---|---|---|---|
 | `get_status` | active media, indexing state, version | core name (`/tmp/CORENAME`), SAM state, free space | reports what it can; `limitations` says what's missing and why |
-| `list_systems`, `search_games`, `play_history` | required | — | limitation: "install Zaparoo Core (update_all → Zaparoo)" |
+| `list_systems`, `search_games`, `game_details`, `play_history` | required | — | limitation: "install Zaparoo Core (update_all → Zaparoo)" |
 | `launch`, `return_to_menu` | required | `return_to_menu` fallback: `load_core /media/fat/menu.rbf` | — |
 | `screenshot` | required (grandfathered legacy) | — | — |
 | `list_nfc`, `write_nfc_card`, `map_nfc_card` | required | — | — |
@@ -176,7 +179,7 @@ capability model honest. A capability is listed only when its backend is connect
 access check passes. `doctor` probes, for example, whether screenshot access is still granted to
 legacy clients.
 
-**Capability names:** `search`, `launch`, `history`, `screenshot`, `nfc_read`, `nfc_write`,
+**Capability names:** `search`, `details`, `cover_art`, `favorites`, `launch`, `history`, `screenshot`, `nfc_read`, `nfc_write`,
 `nfc_map`, `ini_read`, `ini_write`, `backup_saves`, `update`, `attract_detection`, `core_name`.
 
 ### Setting up a MiSTer (README section, Q9)
@@ -286,14 +289,31 @@ no games (bare cores that `launch(system=...)` opens) only appear with `include_
 whose count Zaparoo did not give is kept. `hidden` has one entry per MiSTer that had something left out
 (`no_games`, `unusable`), so the model knows more exist and how to ask.
 
-**`search_games(query, system?, host?, limit=20)`** `_READ`
+**`search_games(query?, system?, host?, limit=20, favorites_only=false)`** `_READ`
 
-- **Args:** `query` is 1–100 chars. `system` is a Zaparoo system id, matched with
+- **Args:** `query` is up to 100 chars, and may be left out only with `favorites_only`, which adds
+  `tags: ["user:favorite"]` (the model never writes a tag string). `system` is a Zaparoo system id, matched with
   `fuzzySystem=true`. `limit` is 1–50.
 - **Result:** each row has `ref`, `host`, `name`, `system`, `system_name`, `variant` (the
   `disambiguatingTags` as text, e.g. "region:us"), and `relative_path`. Also `truncated`, and a `note` (what was searched, what to try) when nothing matched.
 - With your ROMs shared from OMV, both MiSTers will list the same game. They come back as two
   rows with two refs, which is correct: the ref says which TV.
+
+**`game_details(game, cover=false, host?)`** `_READ`
+
+- What a ref is, from the same `media.meta` call that launching uses: name, system, launcher-relative
+  path, whether the file is missing, the file's and the title's tags merged and grouped by type, the
+  description (`property:description`), and the image types. A missing file is reported, not refused.
+  Nothing scraped is said in `note`, so it can't read as an unknown game.
+- With `cover`, also the box art as MCP image content: `media.image {mediaId, maxSize: 512}`. Inline
+  only: `delivery` is never sent, so Core never returns a path on the MiSTer (2.14 to 2.16 would also refuse the
+  parameter as unknown). No art is a sentence in `note`, not an error. Rate-limited.
+- Below 2.14.0 the cover isn't asked for: 2.13 refuses `maxSize`, and 2.12 ignores it and sends the full-size art,
+  which can exceed what the WebSocket client accepts in one message.
+- The description, tags, and names come from internet scrapers and file names. They are untrusted data:
+  each is cut to a length (`limits.py`; the description to 2000 characters), and the tool description says so.
+- Left out: setting or clearing favorites (`media.tags.update` writes), free-form tag filters, starting a
+  scrape, and `media.versions`, `media.similar`, and `media.recommended`, which an unpaired client can't call.
 
 **`play_history(mode="recent"|"top", system?, host?, limit=10)`** `_READ`
 
@@ -510,6 +530,7 @@ games".
     - `media`
     - `media.search`
     - `media.meta`
+    - `media.image` (read-only: one game's art)
     - `media.active`
     - `media.history`
     - `media.history.top`
@@ -536,6 +557,7 @@ games".
   |---|---|---|
   | launches + returns to menu | 4 | 1 per 15 s |
   | screenshots | 6 | 1 per 10 s |
+  | cover art | 10 | 1 per 5 s |
   | INI writes | 10 | 1 per 6 s |
   | NFC writes and mappings | 10 | 1 per 3 s |
   | backups | 1 in flight | — |
@@ -592,6 +614,7 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | U-REBOOT | update_all may reboot (`autoreboot` defaults to true) | Update_All `config.py` | high |
 | H-SS1 | The SuperStation One runs MiSTer Linux with the same paths and Zaparoo support | none | low |
 | Z-VERSIONS | The first Core version with each method and field used (§1); older ones answer -32601 and ignore unknown params | Core `pkg/api` at each tag | high |
+| Z-META | `media.meta`'s tags, `property:description`, and `availableImageTypes`; `media.image {mediaId, maxSize}` → base64, `not_found` without art; `tags: ["user:favorite"]` filters search | Core v2.25.0 docs/api, `media_meta.go`, `media_image.go` | medium |
 | Z-SLOT | Below Core 2.25.0, some games may open without loading on MiSTer firmware 20261203 | mrext `4b2c0e8`; launcher catalogs v0.1.1 and v0.1.2 | medium |
 
 ## 10. Play tracking (phase 2, designed now)

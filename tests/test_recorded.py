@@ -31,6 +31,8 @@ async def test_recorded_answers_parse(recording, configured):
         systems = ok(await c.call_tool("mister_list_systems", {"host": "Office"}))["systems"]
         assert systems and all(s["id"] for s in systems)
         ok(await c.call_tool("mister_search_games", {"query": "a", "host": "Office"}))
+        if "media.meta" in office(configured).zaparoo.recorded:  # ASSUMPTION Z-META
+            ok(await c.call_tool("mister_game_details", {"game": "Office/1"}))
         ok(await c.call_tool("mister_list_nfc", {"host": "Office"}))
     finally:
         await c.__aexit__(None, None, None)

@@ -200,3 +200,47 @@ async def test_the_tracker_on_2_6_2_says_so_once_and_keeps_tracking(
     assert "Office" in line and "not catching up" in line and "2.6.2" in line
     last = json.loads(tracker.outbox.retained[f"{ht.base}/last_session"])
     assert last["duration_s"] < 60
+
+
+@pytest.mark.parametrize(
+    ("version", "capabilities"),
+    [
+        ("2.11.0", set()),
+        ("2.12.0", {"details", "favorites"}),
+        ("2.13.0", {"details", "favorites"}),
+        ("2.14.0", {"details", "favorites", "cover_art"}),
+    ],
+)
+def test_the_library_boundaries(version, capabilities):
+    lacking = {c for f in versions.missing(version) for c in f.capabilities}
+    assert {"details", "favorites", "cover_art"} - lacking == capabilities
+
+
+async def test_an_old_zaparoo_gets_the_update_sentence_for_details_covers_and_favorites(configured: Simulation):
+    family(configured).zaparoo.version = "2.11.0"  # before user:favorite and media.meta
+    office(configured).zaparoo.version = "2.13.0"  # refuses maxSize; 2.12 ignores it
+    c = await connect()
+    try:
+        why = error(await c.call_tool("mister_search_games", {"favorites_only": True, "host": "Family Room"}))
+        assert "2.11.0" in why and "searching only favorites" in why and "Update All" in why
+        both = ok(await c.call_tool("mister_search_games", {"favorites_only": True}))
+        assert [u for u in both["unavailable"] if "2.11.0" in u] and both["results"]
+        assert "media.search" not in family(configured).zaparoo.methods
+
+        result = await c.call_tool("mister_game_details", {"game": "Office/101", "cover": True})
+        body = ok(result)
+        assert body["description"] and "cover art" in body["note"] and "2.13.0" in body["note"]
+        assert [part.type for part in result.content] == ["text"]
+        assert "media.image" not in office(configured).zaparoo.methods
+        assert body["image_types"] is None  # 2.14.0 and later say
+    finally:
+        await c.__aexit__(None, None, None)
+
+
+async def test_before_2_14_0_the_image_types_are_unknown_not_empty(configured: Simulation):
+    office(configured).zaparoo.version = "2.13.0"
+    c = await connect()
+    try:
+        assert ok(await c.call_tool("mister_game_details", {"game": "Office/101"}))["image_types"] is None
+    finally:
+        await c.__aexit__(None, None, None)

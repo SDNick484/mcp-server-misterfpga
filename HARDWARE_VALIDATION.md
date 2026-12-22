@@ -74,6 +74,17 @@ pytest tests/test_recorded.py -v
 Expect doctor's zaparoo lines `ok`, and the replay test passing against your MiSTer's real
 answers. Review `tests/fixtures/recorded/*.json` before committing it (it lists your library).
 
+The dump includes one game's `media.meta` (one with cover art, if the first search rows have any), with
+folders removed and every property's text replaced by its length. Then check by hand, on a game you have
+scraped and one you have marked as a favorite in Zaparoo:
+
+```sh
+mcp-server-misterfpga call search_games favorites_only=true
+mcp-server-misterfpga call game_details game=<ref> cover=true
+```
+
+- Confirms **Z-META**: the tags and description match what Zaparoo's app shows, `cover` names an image type
+  (`call` prints only that; ask from Claude to see the picture), and only favorites are listed.
 - Confirms part of **Z-LEGACY-CAPS** (search, systems, launchers, readers and mappings answer).
 
 ## 3. SSH

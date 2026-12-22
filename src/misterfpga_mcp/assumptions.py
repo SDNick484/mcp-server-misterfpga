@@ -327,6 +327,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "Z-VERSIONS",
         "Play history and screenshots need Zaparoo Core 2.10.0, refs and listing systems 2.12.0, core names and "
         "one history row per game 2.17.0, and launching a game by ref (media.meta's zapScript) 2.20.0; "
+        "game details and the favorites filter 2.12.0, availableImageTypes 2.14.0, cover art at a bounded size "
+        "(media.image's maxSize) 2.14.0; "
         "doctor's clients.current 2.16.0. An older Core answers a missing method with JSON-RPC -32601 and ignores "
         "unknown params.",
         "zaparoo-core pkg/api/models, pkg/api/server.go and pkg/api/methods at each x.y.0 tag, 2.6.2 to 2.20.0; "
@@ -334,6 +336,17 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "high",
         note="partial: on 2026-12-22 a Core 2.6.2 answered 'Method not found' for play history and listing "
         "systems. No other old version has been tried.",
+    ),
+    Assumption(
+        "Z-META",
+        "media.meta returns tags ({type, tag}) on the file and on its title, a description as the text of "
+        "properties['property:description'], and availableImageTypes; media.image {mediaId, maxSize} returns "
+        "{contentType, data} in base64 and answers category 'not_found' when there is no art; media.search with "
+        "tags ['user:favorite'] returns only favorites.",
+        "zaparoo-core v2.25.0 docs/api/methods.md (media.meta, media.image, media.search); pkg/api/methods/"
+        "media_meta.go buildMediaMetaResponse, media_image.go HandleMediaImage and mediaImageNoImageError; "
+        "pkg/database/tags/tags.go TagUserFavorite",
+        "medium",
     ),
     Assumption(
         "Z-SLOT",
