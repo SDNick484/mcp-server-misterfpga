@@ -246,6 +246,8 @@ launched any way: from the MiSTer's menu, an NFC card, the Zaparoo app, or `laun
 
 - A **session** is a game from start to quit. Sessions under `MISTERFPGA_MIN_SESSION_SECONDS`
   (default 60) aren't logged.
+- **Background audio isn't a session.** Music or internet radio that Zaparoo plays behind a game,
+  or in the menu, never starts, ends, or replaces one.
 - **Missed sessions are caught up.** If the tracker or a MiSTer's connection was down, it reads
   Zaparoo's own play history on reconnect and publishes what it missed, back to the last session it
   published (kept in `/var/lib/mcp-server-misterfpga/track-state.json`). The very first run starts
@@ -502,6 +504,7 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `Z-TRACKS-MENU` | medium | simulator-only | menu launches are tracked too (with `recents=1`, `log_file_entry=1`) |
 | `Z-NOTIFY` | high | simulator-only | `media.started` / `media.stopped` payloads |
 | `Z-HISTORY` | medium | simulator-only | play history includes menu launches |
+| `Z-BG-HISTORY` | medium | simulator-only | background audio splits a game's history row (the catch-up adds the parts) |
 | `Z-SESSION-TIMES` | medium | simulator-only | a session's live start and its history entry agree (the tracker's catch-up) |
 | `Z-SCREENSHOT` | high | hardware-verified | `screenshot` returns a base64 PNG and where it was saved |
 | `Z-NFC` | medium | simulator-only | `readers.write` waits for a card; UIDs are normalized; scans show in `tokens` |

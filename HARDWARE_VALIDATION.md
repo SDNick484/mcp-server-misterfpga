@@ -289,7 +289,13 @@ MQTT integration: one device per MiSTer, e.g. *Office MiSTer Pi*, with the entit
    once. Restart the service again: nothing new fires (it isn't logged twice).
 4. While a game runs, restart the service: *Now playing* stays on the game and no second
    `session_start` fires.
+5. If the MiSTer has background audio (Zaparoo's music or internet radio): start it in the menu.
+   *Activity* stays `menu`. Then play a game past the minimum with the audio running, changing track
+   once, and quit: one `session_start`, one `session_end`, with the whole length. Repeat with the
+   service stopped (as in step 3): it is caught up once, and `call play_history` shows whether the
+   game came out as several rows.
 
+- Step 5 checks **Z-NOTIFY**'s `slot` and **Z-BG-HISTORY**.
 - Steps 3 and 4 confirm **Z-SESSION-TIMES** (the live session and the history entry are recognized as
   one) and, again, **Z-HISTORY**. Turn the MiSTer off: its entities go unavailable and *Activity*
   reads `off`.

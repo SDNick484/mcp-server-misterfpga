@@ -65,6 +65,7 @@ class FakeZaparoo:
         self.received: list[tuple[str, Any]] = []  # (method, params), in order
         self.pings = 0
         self.version = "2.25.0"  # set before a client connects: the client reads it once per connection
+        self.background: dict[str, Any] | None = None  # the track in the background audio slot
         self.silent = False  # True: accept frames but never answer (a hung Core)
         # method -> result to answer with instead of the simulated one: replays a real MiSTer's recorded
         # answers (doctor --dump) through the server's parsing code (tests/test_recorded.py).
@@ -113,23 +114,55 @@ class FakeZaparoo:
         media = self.device.by_id(media_id)
         if media is None:
             raise KeyError(media_id)
-        active = self.device.start_game(media)
-        await self.notify(  # ASSUMPTION Z-NOTIFY: the documented payload
-            "media.started", {k: active[k] for k in ("systemId", "systemName", "mediaPath", "mediaName")}
-        )
+        await self._started(self.device.start_game(media))
 
-    async def quit_game(self) -> None:
+    async def play_background(self, name: str) -> None:
+        """A track or radio station starts behind whatever is on screen; one already there is replaced.
+
+        It isn't the active media, and it gets no history entry of its own. A real Core also splits the
+        running game's history row here (ASSUMPTION Z-BG-HISTORY), which the fake doesn't model.
+        """
+        if self.background:
+            await self.stop_background("replaced")
+        self.background = {
+            "systemId": "MusicTrack",
+            "systemName": "Music",
+            "mediaName": name,
+            "mediaPath": f"/media/fat/music/{name}.mp3",
+            "launcherId": "native-audio",
+        }
+        await self._started(self.background, slot="background")
+
+    async def stop_background(self, reason: str = "stopped") -> None:
+        track, self.background = self.background, None
+        if track:
+            await self._stopped({**track, "elapsed": 0}, reason, slot="background")
+
+    async def _started(self, media: dict[str, Any], slot: str = "primary") -> None:
+        params = {k: media[k] for k in ("systemId", "systemName", "mediaPath", "mediaName")}
+        if not self._older((2, 15, 0)):
+            params["slot"] = slot
+        await self.notify("media.started", params)  # ASSUMPTION Z-NOTIFY: the documented payload
+
+    async def _stopped(self, params: dict[str, Any], reason: str, slot: str = "primary") -> None:
+        if not self._older((2, 15, 0)):
+            params["slot"] = slot
+        if not self._older((2, 21, 0)):
+            params["reason"] = reason
+        await self.notify("media.stopped", params)
+
+    async def quit_game(self, reason: str = "exited") -> None:
         """Back to the menu (Zaparoo's stop, or the player quitting); recorded in history, then notified."""
         stopped = self.device.to_menu()
         if stopped and self._older((2, 7, 0)):
             await self.notify("media.stopped", {})  # no params yet, so no elapsed
         elif stopped:
-            await self.notify(
-                "media.stopped",
+            await self._stopped(
                 {
                     **{k: stopped[k] for k in ("systemId", "systemName", "mediaName", "mediaPath", "launcherId")},
                     "elapsed": self.device.history[0]["playTime"],  # ASSUMPTION Z-NOTIFY: seconds played
                 },
+                reason,
             )
 
     async def scan_card(self, uid: str) -> None:
@@ -275,7 +308,7 @@ class FakeZaparoo:
         if method == "run":
             return await self._run(str(p.get("text") or ""))
         if method == "stop":
-            await self.quit_game()
+            await self.quit_game("stopped")
             return None
         if method == "screenshot":
             data = tiny_png()
@@ -320,9 +353,5 @@ class FakeZaparoo:
                 "this launcher's plugin for this system is not installed",
                 data={"category": "launch_repair", "reason": "launcher_plugin_missing"},
             )
-        active = d.start_game(media)
-        await self.notify(  # ASSUMPTION Z-NOTIFY: the documented payload
-            "media.started",
-            {k: active[k] for k in ("systemId", "systemName", "mediaPath", "mediaName")},
-        )
+        await self._started(d.start_game(media))
         return None

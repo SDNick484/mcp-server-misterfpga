@@ -24,6 +24,9 @@ Why it holds a connection (Batocera's script connects per event): a real MQTT
 last will. If this process dies, the broker marks it offline, and every entity
 goes unavailable rather than showing a stale "playing".
 
+Only Zaparoo's primary media slot is a game. Music and internet radio play in a second slot,
+``background``, which sends the same two notifications; those are dropped here.
+
 What it doesn't do yet: attract mode (MiSTer Super Attract Mode) detection.
 SAM's demo games are real launches, so until that lands they're logged like any
 other session over MIN_SESSION_SECONDS.
@@ -383,16 +386,23 @@ class HostTracker:
         """Zaparoo is (back) up: publish what was missed, then what's true now.
 
         `active` is what media.active says is running; `history` is media.history's entries
-        (ASSUMPTION Z-HISTORY), sessions that have ended, including any we saw start live.
+        (ASSUMPTION Z-HISTORY): sessions that have ended, including any we saw start live, and
+        possibly the running one.
         """
         out: list[Message] = [(f"{self.base}/status", "online", True)]
-        ended: list[tuple[Session, int]] = []
+        # A background track starting or stopping splits the running game's history row, so one session
+        # can be several rows with the same start and file: add their play times. ASSUMPTION Z-BG-HISTORY
+        sessions: dict[tuple[datetime, str], tuple[Session, int]] = {}
         for e in history:
             started, rom, play = parse_time(e.get("startedAt")), e.get("mediaPath"), e.get("playTime")
             s = session_of(e, started) if started else None
-            if s is not None and isinstance(rom, str) and isinstance(play, int | float):
-                ended.append((s, int(play)))
-        ended.sort(key=lambda pair: pair[0].started)
+            if s is None or not isinstance(rom, str) or not isinstance(play, int | float):
+                continue
+            if active and self._same(active, s):
+                continue  # still running (its row, or the parts cut off so far): logged when it ends
+            key = (s.started, s.rom)
+            sessions[key] = (s, int(play) + (sessions[key][1] if key in sessions else 0))
+        ended = sorted(sessions.values(), key=lambda pair: pair[0].started)
         if self.mark is None:
             # First run: start from now rather than replaying all of Zaparoo's history as new events.
             if ended:
@@ -635,6 +645,10 @@ class Tracker:
         while True:
             kind, params = await events.get()
             try:
+                # Music or radio behind a game, or in the menu, isn't a session: same notifications,
+                # another slot. No slot means primary. ASSUMPTION Z-NOTIFY
+                if kind in ("media.started", "media.stopped") and params.get("slot") not in (None, "", "primary"):
+                    continue
                 if kind == "media.started":
                     # The MiSTer's own start time, so history can recognize this session later. If that
                     # read fails, the notification alone still makes a session, on our clock.
@@ -647,6 +661,8 @@ class Tracker:
                     if session is not None:
                         self.outbox.put(ht.started(session, self.clock()))
                 elif kind == "media.stopped":
+                    # Logged only: the published payloads are the sibling tracker's.
+                    log.debug("%s: media.stopped, reason %r", ht.host.label, params.get("reason"))
                     self.outbox.put(ht.stopped(params.get("elapsed"), self.clock()))
                 elif kind == "_up":
                     self.outbox.put(discovery_messages(self.track, ht.host, client.version))

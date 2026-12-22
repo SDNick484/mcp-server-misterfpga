@@ -33,6 +33,10 @@
 - An old Zaparoo Core is now named instead of failing with "Method not found". The minimum is 2.20.0 (launching by ref needs it): below it `get_status` leaves out what the version can't do and says to run Update All, `search_games` says why its results have no ref, and `doctor` has a `version` line that fails below 2.20.0 and warns below 2.25.0 (some games may open without loading on MiSTer firmware 20261203). A missing method no longer reads as a refused client in `doctor`, and the play tracker skips the catch-up with one line and keeps tracking. The simulator's Zaparoo version is settable (default 2.25.0).
 - `mister_return_to_menu` has a second way: when Zaparoo's `stop` fails or the menu isn't confirmed within 10 s, and SSH is set up, it sends the menu command over SSH once, and says which way worked. When the menu couldn't be confirmed, the answer says what was sent and no longer says the MiSTer is back in the menu.
 
+### Fixed
+
+- The play tracker ignores Zaparoo's background audio slot: music or internet radio no longer starts, ends, or replaces a game session in Home Assistant. When catching up, the history rows that background audio splits one game into are added back together, and the game still running is no longer logged as finished.
+
 ## [0.1.0]
 
 First release on PyPI.
