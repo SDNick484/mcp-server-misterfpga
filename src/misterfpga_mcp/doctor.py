@@ -17,6 +17,7 @@ parsing code.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import json
 import tempfile
@@ -24,11 +25,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from . import build
+from . import build, versions
 from .assumptions import ASSUMPTIONS
 from .backup import slug
 from .config import Settings
-from .errors import MisterError
+from .errors import MethodMissing, MisterError, ZaparooError
 from .host import MisterHost
 from .ini import IniFile
 from .logsafe import redact
@@ -74,6 +75,28 @@ async def _tcp(host: str, port: int, timeout: float) -> str | None:
         return f"{exc.__class__.__name__}: {exc}"
 
 
+def _check_version(r: Report, host: str, version: str | None) -> None:
+    """Below the minimum is a fail: launching a game, the main thing this server does, can't work there."""
+    old = versions.too_old(host, version)
+    if old is not None:
+        r.add("zaparoo", "version", "fail", old, versions.UPDATE)
+    elif versions.older_than(version, versions.SLOT_FIX):  # ASSUMPTION Z-SLOT
+        r.add(
+            "zaparoo",
+            "version",
+            "warn",
+            f"Zaparoo Core {version}: on MiSTer firmware 20261203 or later, some games (NES, SNES, and GBA among "
+            f"them) may open their core without loading. {versions.dotted(versions.SLOT_FIX)} has the newer "
+            "launcher catalog.",
+            versions.UPDATE,
+        )
+    elif versions.parse(version) is None:
+        detail = f"{version or 'unknown'} isn't a release number (a development build?): treated as new enough"
+        r.add("zaparoo", "version", "ok", detail)
+    else:
+        r.add("zaparoo", "version", "ok", f"Zaparoo Core {version}")
+
+
 async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Path | None) -> Report:
     r = Report(h.name)
     s = h.settings
@@ -107,6 +130,7 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
             )
         else:
             r.add("zaparoo", "WebSocket API", "ok", f"Zaparoo Core {h.zaparoo.version or '(version unknown)'}")
+            _check_version(r, h.name, h.zaparoo.version)
             try:
                 media = await h.zaparoo.call("media")
                 recorded["media"] = media
@@ -121,10 +145,18 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                         "no games indexed yet",
                         "Open Zaparoo's web UI and update the media database, or search_games finds nothing.",
                     )
-                for method in ("version", "systems", "launchers", "readers", "mappings"):
-                    recorded[method] = await h.zaparoo.call(method)
-                recorded["media.search"] = await h.zaparoo.call("media.search", {"query": "", "maxResults": 5})
-            except MisterError as exc:
+                for method, params in (
+                    ("version", None),
+                    ("systems", None),
+                    ("launchers", None),
+                    ("readers", None),
+                    ("mappings", None),
+                    ("media.search", {"query": "", "maxResults": 5}),
+                ):
+                    # An old Zaparoo lacks some of these: the version line has said so, and the rest still run.
+                    with contextlib.suppress(MethodMissing):
+                        recorded[method] = await h.zaparoo.call(method, params)
+            except ZaparooError as exc:
                 r.add(
                     "zaparoo",
                     "legacy access",
@@ -133,6 +165,8 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                     "Zaparoo refused an unauthenticated client. Is encryption or an API key turned on in its "
                     "config.toml? This server needs it off on MiSTer (docs/DESIGN.md §1.4).",
                 )
+            except MisterError as exc:  # a timeout or a lost connection is not a refusal
+                r.add("zaparoo", "read-only calls", "fail", str(exc))
         await h.zaparoo.stop()
 
     # --- ssh -------------------------------------------------------------------------------------

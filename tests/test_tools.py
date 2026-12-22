@@ -134,7 +134,7 @@ async def test_get_status_lists_both_misters_with_models(mcp_client):
     assert hosts["Office"]["model"] == "MiSTer Pi"
     assert hosts["Family Room"]["model"] == "SuperStation One"
     office_status = hosts["Office"]
-    assert office_status["zaparoo"] == {"connected": True, "detail": "2.20.0"}
+    assert office_status["zaparoo"] == {"connected": True, "detail": "2.25.0"}
     assert office_status["core"] == MENU and office_status["attract_mode"] is False
     assert office_status["now_playing"] is None
     assert office_status["library"] == {"indexed": True, "indexing": False, "total_media": 8}

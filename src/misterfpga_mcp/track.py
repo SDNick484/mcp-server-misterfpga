@@ -58,7 +58,7 @@ from typing import Any
 import aiomqtt
 
 from .config import HostSettings, Settings, config_dir
-from .errors import MisterError
+from .errors import MethodMissing, MisterError
 from .logsafe import mask_host_port
 from .tasks import stop_task
 from .zaparoo import ZaparooClient
@@ -252,6 +252,8 @@ def parse_time(value: Any) -> datetime | None:
     try:
         t = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
+        return None
+    if t.year == 1:  # Go's zero time: what Zaparoo 2.6.2's media.active sends as "started"
         return None
     return t if t.tzinfo else t.replace(tzinfo=UTC)
 
@@ -648,7 +650,11 @@ class Tracker:
                     self.outbox.put(ht.stopped(params.get("elapsed"), self.clock()))
                 elif kind == "_up":
                     self.outbox.put(discovery_messages(self.track, ht.host, client.version))
-                    result = await client.call("media.history", {"limit": HISTORY_LIMIT})
+                    try:
+                        result = await client.call("media.history", {"limit": HISTORY_LIMIT})
+                    except MethodMissing as exc:  # an old Zaparoo: track live, without the catch-up
+                        log.warning("%s: not catching up on missed sessions. %s", ht.host.label, exc)
+                        result = None
                     history = result.get("entries") if isinstance(result, dict) else None  # ASSUMPTION Z-HISTORY
                     rows = [e for e in history or [] if isinstance(e, dict)]
                     self.outbox.put(ht.online(await self._active(client), rows, self.clock()))

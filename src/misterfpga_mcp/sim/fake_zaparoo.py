@@ -21,6 +21,7 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
+from .. import versions
 from .device import FakeDevice, now, tiny_png
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,17 @@ LEGACY_REFUSED = {
 }
 
 
+# The first release with each method and field a real Core gained over time, read from its tags. Kept apart
+# from versions.py on purpose: a simulator built from the table under test would agree with any mistake in it.
+METHODS_SINCE = {
+    "media.history": (2, 10, 0),
+    "media.history.top": (2, 10, 0),
+    "screenshot": (2, 10, 0),
+    "media.meta": (2, 12, 0),
+    "launchers": (2, 12, 0),
+}
+
+
 class RpcError(Exception):
     def __init__(self, message: str, code: int = 1, data: dict[str, Any] | None = None) -> None:
         super().__init__(message)
@@ -52,6 +64,7 @@ class FakeZaparoo:
         self.port = port
         self.received: list[tuple[str, Any]] = []  # (method, params), in order
         self.pings = 0
+        self.version = "2.25.0"  # set before a client connects: the client reads it once per connection
         self.silent = False  # True: accept frames but never answer (a hung Core)
         # method -> result to answer with instead of the simulated one: replays a real MiSTer's recorded
         # answers (doctor --dump) through the server's parsing code (tests/test_recorded.py).
@@ -108,7 +121,9 @@ class FakeZaparoo:
     async def quit_game(self) -> None:
         """Back to the menu (Zaparoo's stop, or the player quitting); recorded in history, then notified."""
         stopped = self.device.to_menu()
-        if stopped:
+        if stopped and self._older((2, 7, 0)):
+            await self.notify("media.stopped", {})  # no params yet, so no elapsed
+        elif stopped:
             await self.notify(
                 "media.stopped",
                 {
@@ -152,6 +167,7 @@ class FakeZaparoo:
             return
         try:
             result = await self._call(str(method), params if isinstance(params, dict) else {})
+            result = self._as_version(str(method), result)
             reply: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "result": result}
         except RpcError as exc:
             err: dict[str, Any] = {"code": exc.code, "message": str(exc)}
@@ -161,6 +177,31 @@ class FakeZaparoo:
         if not ws.closed:
             await ws.send_str(json.dumps(reply))
 
+    def _older(self, than: tuple[int, int, int]) -> bool:
+        parsed = versions.parse(self.version)
+        return parsed is not None and parsed < than
+
+    def _as_version(self, method: str, result: Any) -> Any:
+        """Drop the fields this version doesn't send yet (copies: the device's own records stay whole)."""
+        drop: set[str] = set()
+        if self._older((2, 12, 0)):
+            drop.add("mediaId")
+        if method == "media.meta" and self._older((2, 20, 0)):
+            drop.add("zapScript")
+        if method == "launchers" and self._older((2, 17, 0)):
+            drop.add("misterCore")
+        if self._older((2, 7, 0)):
+            drop |= {"totalMedia", "zapScript"}
+            if method == "media.active" and result:
+                result = {**result, "started": "0001-01-01T00:00:00Z"}
+
+        def strip(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {k: strip(v) for k, v in value.items() if k not in drop}
+            return [strip(v) for v in value] if isinstance(value, list) else value
+
+        return strip(result) if drop else result
+
     # --- methods ---------------------------------------------------------------------------------
     async def _call(self, method: str, p: dict[str, Any]) -> Any:
         d = self.device
@@ -168,8 +209,10 @@ class FakeZaparoo:
             return self.recorded[method]
         if method in LEGACY_REFUSED:
             raise RpcError("not permitted for this client")
+        if method in METHODS_SINCE and self._older(METHODS_SINCE[method]):
+            raise RpcError("Method not found", code=-32601)
         if method == "version":
-            return {"version": "2.20.0", "platform": "mister"}
+            return {"version": self.version, "platform": "mister"}
         if method == "media":
             return {
                 "database": {"exists": True, "indexing": False, "optimizing": False, "totalMedia": len(d.media)},

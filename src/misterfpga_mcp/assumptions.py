@@ -295,6 +295,29 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "way a DE10-Nano based MiSTer does.",
         "none",
         "low",
+        note="partial: the first SuperStation One seen (2026-12-22, read-only calls) ran Zaparoo Core 2.6.2 "
+        "(September 2025), which answers 'Method not found' for play history and listing systems. Paths and "
+        "behavior on a current version are still untried: step 12.",
+    ),
+    Assumption(
+        "Z-VERSIONS",
+        "Play history and screenshots need Zaparoo Core 2.10.0, refs and listing systems 2.12.0, core names and "
+        "one history row per game 2.17.0, and launching a game by ref (media.meta's zapScript) 2.20.0; an older "
+        "Core answers a missing method with JSON-RPC -32601 and ignores unknown params.",
+        "zaparoo-core pkg/api/models, pkg/api/server.go and pkg/api/methods at each x.y.0 tag, 2.6.2 to 2.20.0",
+        "high",
+        note="partial: on 2026-12-22 a Core 2.6.2 answered 'Method not found' for play history and listing "
+        "systems. No other old version has been tried.",
+    ),
+    Assumption(
+        "Z-SLOT",
+        "On MiSTer firmware 20261203 or later, a Zaparoo Core older than 2.25.0 can open some games' cores "
+        "without loading the game (36 systems' launch slots differ, NES, SNES and GBA among them).",
+        "mrext commit 4b2c0e8 (the firmware drops a launch file whose slot matches nothing in the core); Zaparoo "
+        "2.25.0 ships launcher catalog mister/v0.1.2, 2.24.0 v0.1.1",
+        "medium",
+        note="partial: the effect of a wrong slot was seen on 2026-12-22 with a third-party launcher (an NES "
+        "game sent to slot 1 opened the core's menu; slot 0 loaded it). Not seen with Zaparoo.",
     ),
 )
 
