@@ -303,6 +303,10 @@ games".
 - **Refuses if anything is running on that host:** "Family Room is playing Super Metroid; call
   return_to_menu first". Same as Batocera's `launch_game`. The model then makes the destructive
   step a separate, visible call. That's also why `launch` itself isn't destructive.
+- **Refuses while a script, such as Update All, is running** (S-SCRIPT): it runs with the menu core
+  and no game, so it looks idle, but it may reboot the MiSTer and end what was just launched. Seen in
+  `ps -o args` over SSH; a list that can't be read refuses too, and without SSH the result warns.
+  `run_update` doesn't need this: Zaparoo refuses to start a second script.
 - **Result:** `{host, launched, system, confirmed, warnings}`.
 - `run` errors map to readable reasons. `launch_repair` with `launcher_plugin_missing`, for
   example, becomes "the SNES core isn't installed on Family Room".
@@ -439,7 +443,7 @@ games".
 - **SSH runs a closed set of commands.** Each is a constant, and the arguments are validated and
   `shlex.quote`d:
   - `cat /tmp/CORENAME`
-  - `ps -o args`, parsed locally, for SAM
+  - `ps -o args`, parsed locally, for SAM and for a running script
   - `/media/fat/Scripts/.MiSTer_SAM/samd status`, only when that list shows `samd`'s daemon: a
     read of its state, which changes nothing. It runs a file from the SD card as root, but SAM
     already starts that same file as root to get the daemon, so this trusts nothing new
@@ -540,6 +544,7 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | M-SSH | root SSH on 22 with key auth once `/root/.ssh` is mode 700 (stock is 775; a Linux update removes the key) | MiSTer Linux docs; run 1 | medium |
 | S-ACTIVE | SAM is attracting ⇔ `samd status` says `active: true`, or (before 2026-12-08) a `MiSTer_SAM_on.sh loop_core` process exists | samd's `cmdClient` and `status` | high |
 | S-HANDOFF | Start (or, with `playcurrentgame=yes`, input SAM has no action for) ends SAM's session and keeps the game; it is reloaded (a new `media.started`) only if SAM had muted its core | samd's `react` and `finish` | medium |
+| S-SCRIPT | A script (from the Scripts menu, or shown on screen by Zaparoo) is running exactly while a process has `/tmp/script` as a whole argument; Zaparoo's widgets use `/tmp/widget_script` | Main_MiSTer `menu.cpp`, zaparoo-core `mister/scripts.go`, mrext | medium |
 | U-REBOOT | update_all may reboot (`autoreboot` defaults to true) | Update_All `config.py` | high |
 | H-SS1 | The SuperStation One runs MiSTer Linux with the same paths and Zaparoo support | none | low |
 

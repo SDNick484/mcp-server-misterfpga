@@ -85,7 +85,8 @@ mcp = MCPServer(
         "Call mister_get_status first: it lists each MiSTer by name and model, what it's playing, and its capabilities "
         "and limitations. Find games with mister_search_games or mister_play_history; launch them with "
         "mister_launch(game=<ref>). mister_launch refuses while a game is running: ask before ending one with "
-        "mister_return_to_menu, since unsaved progress is lost. Pass host only when the call doesn't already say "
+        "mister_return_to_menu, since unsaved progress is lost. It also refuses while a script such as Update All "
+        "is running: wait for it. Pass host only when the call doesn't already say "
         "which MiSTer (a ref does)."
     ),
     lifespan=lifespan,
@@ -553,6 +554,7 @@ async def mister_launch(
     </use_case>
     <important_notes>
     - Refuses to launch while another game is active; call mister_return_to_menu first.
+    - Refuses while a script such as Update All is running; wait for it to finish.
     - Rate-limited to prevent rapid FPGA bitstream reconfiguration cycling.
     - Signals game start to Pixelcade marquees and MQTT play tracking.
     </important_notes>

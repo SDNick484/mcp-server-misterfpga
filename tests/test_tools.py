@@ -285,6 +285,7 @@ async def test_without_ssh_a_launch_says_what_it_could_not_see(sim, tmp_path):
     try:
         body = ok(await c.call_tool("mister_launch", {"game": "Office/101"}))
         assert body["outcome"] == "done" and "SSH isn't set up for Office" in " ".join(body["warnings"])
+        assert "a running script" in " ".join(body["warnings"])
         assert "is running" in error(await c.call_tool("mister_launch", {"game": "Office/102"}))
     finally:
         await c.__aexit__(None, None, None)
@@ -367,6 +368,71 @@ async def test_run_update_refuses_while_a_game_runs(mcp_client, configured):
     msg = error(await mcp_client.call_tool("mister_run_update", {"host": "Office", "confirm": True}))
     assert "return to the menu first" in msg
     assert office(configured).device.scripts_run == []
+
+
+# A script from MiSTer's Scripts menu runs with the menu core loaded and no game (ASSUMPTION S-SCRIPT).
+LAUNCHES = ({"game": "Office/101"}, {"system": "ao486", "host": "Office"})
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_launch_refuses_while_a_script_runs(sim, tmp_path, monkeypatch, dry_run):
+    if dry_run:
+        monkeypatch.setenv("MISTERFPGA_DRY_RUN", "true")
+    sim.write_config(tmp_path / "config")
+    m = office(sim)
+    m.device.script = True
+    c = await connect()
+    try:
+        for args in LAUNCHES:
+            msg = error(await c.call_tool("mister_launch", args))
+            assert "A script (possibly Update All) is running on Office" in msg
+            assert "may reboot" in msg and "Wait for it to finish" in msg
+    finally:
+        await c.__aexit__(None, None, None)
+    assert not [r for r in m.zaparoo.received if r[0] == "run"]
+    assert m.device.core == MENU and m.device.active is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "/sbin/agetty -a root -l /tmp/script --nohostname -L tty2 linux",  # as MiSTer starts it
+        "{script} /bin/bash /tmp/script -f -- root",  # busybox ps, once agetty has run the script
+    ],
+)
+async def test_each_shape_of_a_script_process_counts(mcp_client, configured, monkeypatch, line):
+    m = office(configured)
+    monkeypatch.setattr(m.device, "processes", lambda: ["/sbin/init", line])
+    msg = error(await mcp_client.call_tool("mister_launch", {"game": "Office/101"}))
+    assert "A script (possibly Update All) is running on Office" in msg
+
+
+async def test_only_tmp_script_itself_is_a_script(mcp_client, configured, monkeypatch):
+    """Zaparoo's widgets use /tmp/widget_script, and a longer path is some other file."""
+    m = office(configured)
+    others = [
+        "/sbin/agetty -a root -l /tmp/widget_script --nohostname -L tty4 linux",
+        "/bin/bash /tmp/widget_script",
+        "tail -f /tmp/script.log",
+        "/bin/bash /media/fat/tmp/script",
+    ]
+    monkeypatch.setattr(m.device, "processes", lambda: others)
+    body = ok(await mcp_client.call_tool("mister_launch", {"game": "Office/101"}))
+    assert body["outcome"] == "done" and body["warnings"] == []
+
+
+async def test_launch_refuses_when_the_process_list_cannot_be_read(mcp_client, configured, monkeypatch):
+    m = office(configured)
+    answer = m.ssh.answer
+
+    def no_ps(command: str) -> tuple[str, int]:
+        return ("ps: failed\n", 1) if command == Command.PROCESSES.value else answer(command)
+
+    monkeypatch.setattr(m.ssh, "answer", no_ps)
+    for args in LAUNCHES:
+        msg = error(await mcp_client.call_tool("mister_launch", args))
+        assert "Couldn't check whether a script is running on Office" in msg and "mister_get_status" in msg
+    assert not [r for r in m.zaparoo.received if r[0] == "run"]
 
 
 async def test_run_update_without_confirm_is_rejected_by_the_schema(mcp_client, configured):
