@@ -548,8 +548,9 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | Z-STOP-MENU | `stop` returns an FPGA core to the menu | `run.go:365` → `StopForMenu` → `ReturnToMenu` | medium |
 | Z-MEDIAID | `media.meta {mediaId}` returns `zapScript`; ids survive until a reindex | methods.md § media.meta | medium |
 | Z-TRACKS-MENU | Games launched from MiSTer's own menu produce `media.started`/`stopped`; matching the exact game needs `recents=1` and `log_file_entry=1` | `tracker/tracker.go`; zaparoo.org `platforms/mister` § Game tracking | medium |
-| Z-NOTIFY | Started: `systemId, systemName, mediaPath, mediaName`; stopped adds `launcherId, elapsed` | `docs/api/notifications.md` | high |
+| Z-NOTIFY | Started: `systemId, systemName, mediaPath, mediaName`; stopped adds `launcherId, elapsed`. Both carry `slot` (`primary`/`background`); stopped carries `reason` since 2.21.0 | `docs/api/notifications.md` | high |
 | Z-HISTORY | `media.history` holds those sessions, incl. menu launches | methods.md § media.history | medium |
+| Z-BG-HISTORY | A background track has no history row, but splits the running game's row into parts with one `startedAt` | Core v2.25.0 `media_history_tracker.go` | medium |
 | Z-SCREENSHOT | `screenshot` → `{path, data(base64), size}` on MiSTer | methods.md § screenshot | high |
 | Z-NFC | `readers.write {text}` waits for a card; mapping UIDs are normalized (no spaces/colons, lowercase); a scanned blank card shows up in `tokens`/`tokens.history` with its UID | methods.md § readers, mappings, tokens | medium |
 | Z-SCRIPT | `**mister.script:update_all.sh` runs it on screen; `run` returns once it starts | zaparoo.org `zapscript/mister.md` | low |
@@ -581,6 +582,15 @@ a script on the MiSTer as with Batocera.
 **Missed sessions.** When the LXC was down or the connection dropped, the tracker reconciles on
 reconnect. It reads `media.history` back to its last recorded `startedAt` and publishes anything
 it missed. Batocera's on-device outbox solves the same problem; here Zaparoo is the outbox.
+
+**Background audio.** Zaparoo has a second media slot, `background`, for music and internet radio,
+and reports it with the same `media.started` / `media.stopped`. The tracker drops both when `slot`
+is present and not `primary`, and `reason` is only logged (the payloads stay Batocera's). History
+needs its own care: Core's history recorder doesn't look at the slot, so a background track starting
+or stopping closes the running game's row, and a start opens a new one with the same `startedAt`
+(Z-BG-HISTORY, read from source). The catch-up adds the play times of rows that share `startedAt`
+and `mediaPath`, and ignores rows of the game that is still running. What Core doesn't record (the
+rest of a game after a track stops with nothing following) can't be recovered.
 
 **Topics and payloads: Batocera's shape, plus what the device is (Q6).**
 

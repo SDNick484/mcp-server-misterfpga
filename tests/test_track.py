@@ -234,6 +234,25 @@ def test_outbox_keeps_latest_states_and_logged_sessions_while_the_broker_is_away
     assert list(box.queue) == [start]  # connected now: events go straight through
 
 
+# --- background audio splits history rows (ASSUMPTION Z-BG-HISTORY) ------------------------------
+def test_a_session_split_by_background_audio_is_caught_up_once_and_whole(tmp_path):
+    ht = HostTracker(settings(tmp_path), OFFICE, Mark(T0 - timedelta(days=1), "old"))
+    # Newest first, as media.history lists them: two tracks changed during one game. No part is 60 s alone.
+    rows = [entry(SM, 25), entry(SM, 45), entry(SM, 30)]
+    msgs = ht.online(None, rows, T0 + timedelta(hours=1))
+    assert events(msgs) == [("session_end", "Super Metroid")]
+    assert by_topic(msgs)["last_session"]["duration_s"] == 100
+
+
+def test_the_running_games_history_rows_are_not_a_finished_session(tmp_path):
+    ht = HostTracker(settings(tmp_path), OFFICE, Mark(T0 - timedelta(days=1), "old"))
+    msgs = ht.online(SONIC, [entry(SONIC, 90), entry(SM, 120)], SONIC.started + timedelta(minutes=5))
+    assert events(msgs) == [("session_end", "Super Metroid")]
+    assert by_topic(msgs)["now_playing"]["game"] == "Sonic the Hedgehog"
+    assert ht.stopped(300, SONIC.started + timedelta(minutes=5))  # and it is logged when it does end
+    assert ht.mark == Mark(SONIC.started, SONIC.rom)
+
+
 # --- end to end: simulated MiSTers, the real Tracker, a fake broker --------------------------------
 def _remaining(data: bytes, i: int) -> tuple[int, int]:
     mult, value = 1, 0
@@ -386,6 +405,63 @@ async def test_end_to_end_menu_launch_to_home_assistant(configured, broker, tmp_
         await tracker.stop()
     # A clean stop sends no last will, so the tracker says it's going itself.
     assert broker.state("_tracker/status") == "offline"
+
+
+@pytest.mark.anyio
+async def test_a_background_track_in_the_menu_publishes_nothing(configured, broker, tmp_path):
+    tracker = await tracking(tmp_path, broker)
+    try:
+        await wait_until(lambda: broker.state("office/activity") == "menu")
+        sim_office = office(configured)
+        before = broker.state("office/last_session")  # the first run's, from Zaparoo's history
+        await sim_office.zaparoo.play_background("Example Radio")
+        await sim_office.zaparoo.play_background("Another Station")  # the first one is "replaced"
+        await sim_office.zaparoo.stop_background()
+        await sim_office.zaparoo.play(101)  # events arrive in order: once this is out, those were handled
+        await wait_until(lambda: ("session_start", "Super Metroid") in broker.events())
+        assert broker.events() == [("session_start", "Super Metroid")]
+        said = [p for t, p, _ in broker.published if t.startswith("misterfpga/office/")]
+        assert not any("Example Radio" in p or "Another Station" in p for p in said)
+        assert broker.state("office/last_session") == before
+    finally:
+        await tracker.stop()
+
+
+@pytest.mark.anyio
+async def test_background_audio_leaves_the_games_session_open(configured, broker, tmp_path):
+    tracker = await tracking(tmp_path, broker)
+    try:
+        await wait_until(lambda: broker.state("office/activity") == "menu")
+        sim_office = office(configured)
+        await sim_office.zaparoo.play(101)
+        await wait_until(lambda: broker.events() == [("session_start", "Super Metroid")])
+        await sim_office.zaparoo.play_background("Track One")
+        await sim_office.zaparoo.play_background("Track Two")  # "replaced"
+        await sim_office.zaparoo.stop_background("finished")
+        # Zaparoo's count of play is what the session's length comes from: ten minutes, by the game's stop.
+        sim_office.device.active["started"] = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+        await sim_office.zaparoo.quit_game()
+        await wait_until(lambda: ("session_end", "Super Metroid") in broker.events())
+        assert broker.events() == [("session_start", "Super Metroid"), ("session_end", "Super Metroid")]
+        assert 600 <= broker.state("office/last_session")["duration_s"] < 660
+    finally:
+        await tracker.stop()
+
+
+@pytest.mark.anyio
+async def test_notifications_without_a_slot_are_the_primary_one(configured, broker, tmp_path):
+    tracker = await tracking(tmp_path, broker)
+    try:
+        await wait_until(lambda: broker.state("office/activity") == "menu")
+        sim_office = office(configured)
+        game = {"systemId": SM.system, "mediaName": SM.game, "mediaPath": SM.rom}
+        await sim_office.zaparoo.notify("media.started", game)  # an older Core: no slot, no reason
+        await wait_until(lambda: broker.events() == [("session_start", "Super Metroid")])
+        await sim_office.zaparoo.notify("media.stopped", {**game, "elapsed": 300})
+        await wait_until(lambda: len(broker.events()) == 2)
+        assert broker.state("office/last_session")["duration_s"] == 300
+    finally:
+        await tracker.stop()
 
 
 @pytest.mark.anyio

@@ -124,7 +124,8 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
     Assumption(
         "Z-NOTIFY",
         "media.started carries systemId, systemName, mediaPath and mediaName; media.stopped adds launcherId "
-        "and elapsed (seconds).",
+        "and elapsed (seconds). Both carry slot (primary or background, omitted when empty); media.stopped "
+        "also carries reason (finished, exited, stopped or replaced) since 2.21.0.",
         "zaparoo-core docs/api/notifications.md",
         "high",
     ),
@@ -135,6 +136,15 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "medium",
         note=f"partial: {RUN_1}. play_history listed a game launched through Zaparoo, with its play time. "
         "The claim is about games launched from the MiSTer's own menu, which was not tried: step 5.",
+    ),
+    Assumption(
+        "Z-BG-HISTORY",
+        "A background track gets no media.history row of its own, but its start or stop closes the running "
+        "game's row (a start opens another with the same startedAt and mediaPath), so one session can be "
+        "several rows whose playTime adds up.",
+        "zaparoo-core v2.25.0 pkg/service/media_history_tracker.go listen (no slot check) and "
+        "pkg/service/state/state.go applyBackgroundMedia",
+        "medium",
     ),
     Assumption(
         "Z-SESSION-TIMES",
