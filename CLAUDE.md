@@ -64,7 +64,7 @@ software/systems engineer: be technical and concrete, with specific examples.
   documentation-address MiSTer and `MISTERFPGA_MQTT_HOST`, because without them it exits 2.
 - `tests/`: `conftest.py` (`sim`, `configured`, `mcp_client`), `test_tools` (contract and
   behavior through an in-process MCP `Client`), `test_safety`, `test_ini`, `test_backup`,
-  `test_nfc`, `test_zaparoo`, `test_config`, `test_cli` and `test_stdio` (subprocesses),
+  `test_nfc`, `test_zaparoo`, `test_refusals`, `test_config`, `test_cli` and `test_stdio` (subprocesses),
   `test_http_tools` (these tools over HTTP with signed Access assertions; `test_remote` is the
   shared transport test), `test_track` (session logic, then the real tracker against the
   simulator and an asyncio `FakeBroker`),
@@ -114,17 +114,23 @@ software/systems engineer: be technical and concrete, with specific examples.
   unsaved progress or a card's contents.
 - Zaparoo Core, Main_MiSTer and mrext are GPL-3.0: cite facts from their source, never copy code.
 
-## Zaparoo facts the code depends on (zaparoo-core docs/api, read 2026-10-13, v2.20.0)
+## Zaparoo facts the code depends on (zaparoo-core docs/api and pkg/api, read 2026-12-22, v2.25.0)
 
-- `run` takes ZapScript text and waits for the launch (30 s server timeout); errors carry
-  `data.category` (`media_not_found`, `launch_repair` + `data.reason`, `busy`, ...).
-- `media.meta {mediaId}` → `media.zapScript`, `media.title.name`, `media.isMissing`.
+- `run` takes ZapScript text and waits for the launch (30 s server timeout).
+- Every method error carries `data.category` (`media_not_found`, `launch_repair` + `data.reason`,
+  `busy`, `forbidden` + `reason` `role` | `kiosk_locked` | `localhost_only`, ...).
+- `media.meta {mediaId}` → `media.zapScript` (left out when empty), `media.title.name`,
+  `media.isMissing`.
 - `media` → `{database: {exists, indexing, totalMedia}, active: [ActiveMedia]}`; `media.active` →
   ActiveMedia or null.
 - `launchers` → `misterCore: {name, file, mglPath}`; `name` is what MiSTer.ini sections use.
-- `tokens` → `{active: [...], last}` with `uid` and `scanTime`.
-- `stop` on MiSTer returns to the menu (`StopForMenu`).
-- Configuring any `api_keys` makes Core 401 every key-less non-localhost request.
+- `tokens` → `{active: [...], last, modifiers}` with `uid` and `scanTime`.
+- `stop` on MiSTer returns to the menu (`StopForMenu`); already in the menu, the menu isn't reloaded.
+- `clients.current` → `{access, paired, role, capabilities}` (2.16.0; `access` from 2.17.0).
+- Three refusals of a key-less, unpaired client: `api_keys` (in `auth.toml`) → 401 on the upgrade;
+  encryption, and kiosk mode (2.23.0) → the upgrade succeeds, a plaintext frame gets -32002 with a null
+  id, and the socket closes (kiosk mode also closes unpaired clients already connected).
+- The methods a legacy client may call are frozen: ones added since fail closed.
 
 ## Status
 

@@ -46,6 +46,7 @@ sources point to a simpler and safer split.
    | refs, listing systems | `mediaId` in results, `media.meta`, `launchers`, `isMissing` | 2.12.0 |
    | core names, one history row per game | `misterCore`, `distinctMedia` | 2.17.0 |
    | launching by ref, NFC card writes and mappings | `zapScript` in `media.meta`'s answer | 2.20.0 |
+   | the access `doctor` reports | `clients.current` (its `access` field: 2.17.0) | 2.16.0 |
 
    An old Core is partly supported rather than refused, because MiSTer.ini, backups, and card reading
    don't need the missing parts. `versions.py` holds the table, and JSON-RPC -32601 becomes one sentence
@@ -78,6 +79,12 @@ sources point to a simpler and safer split.
      key-less remote request once any key is configured, which could lock out the Zaparoo phone
      app. **Decided (Q2): no key.** v1 uses legacy access only, and gets disk and core
      information over SSH.
+   - **Three settings withdraw legacy access** (added 2026-12-22, read from v2.25.0; Z-REFUSED). An API
+     key: the upgrade gets 401. Encryption, or kiosk mode (new in 2.23.0): the upgrade succeeds, any
+     plaintext frame gets error -32002, and Core closes the connection; kiosk mode also closes unpaired
+     clients already connected. This server still doesn't pair or use a key (pairing is a separate
+     decision), so it names the setting and keeps reconnecting. The methods legacy clients may call are
+     frozen upstream: later ones (`media.versions`, `tokens.resolve`) are refused.
    - **Zaparoo isn't installed on a MiSTer by default (Q9).** It's one item in Update All's
      Tools & Scripts. The README gets a "Set up your MiSTer" section with the steps, and
      `doctor` and the `get_status` limitation point at it (§4).
@@ -497,11 +504,27 @@ games".
     ignores the key), or a MiSTer Linux update removed `authorized_keys` and reset the mode. The
     error, `get_status` limitations and `doctor` all say both, with the fix for each.
 - **Zaparoo methods are allow-listed.**
-  - The client can only send: `version`, `media`, `media.search`, `media.meta`, `media.active`,
-    `media.history`, `media.history.top`, `systems`, `launchers`, `run`, `stop`, `screenshot`,
-    `readers`, `readers.write`, `mappings`, `mappings.new`, `tokens`, `tokens.history`.
-  - Not sendable: anything under `settings.*`, `device.*`, `update.*`, `clients.*`, `profiles.*`,
-    `media.generate`, `input.*`. A unit test pins the set.
+  - The client can only send:
+    - `version`
+    - `clients.current` (read-only, no parameters: the access Zaparoo granted, for `doctor`)
+    - `media`
+    - `media.search`
+    - `media.meta`
+    - `media.active`
+    - `media.history`
+    - `media.history.top`
+    - `systems`
+    - `launchers`
+    - `run`
+    - `stop`
+    - `screenshot`
+    - `readers`
+    - `readers.write`
+    - `mappings`
+    - `mappings.new`
+    - `tokens`
+  - Not sendable: anything under `settings.*`, `device.*`, `update.*`, `clients.*` (but
+    `clients.current`), `profiles.*`, `media.generate`, `input.*`. A unit test pins the set.
 - **Annotations.**
   - `_READ`: the read tools (§6).
   - `_DESTRUCTIVE`: `return_to_menu`, `run_update`, `write_nfc_card`.
@@ -544,6 +567,7 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | Z-ENDPOINT | `ws://<host>:7497/api/v0.1`, JSON-RPC 2.0, UUID string ids; `ping`→`pong` | Core `docs/api/index.md` | high |
 | Z-LEGACY | MiSTer admits unauthenticated plaintext clients; encryption is off by default there | `permissions.go`; `cmd/mister` sets no default (linux/steamos/windows do) | high |
 | Z-LEGACY-CAPS | Legacy gets screenshot and input; not `device.status`/`update.*` | `docs/api/methods.md` § Access | high |
+| Z-REFUSED | API key: 401 on the upgrade. Encryption or kiosk mode: -32002 and close. A refused method: `forbidden` with a reason | Core v2.25.0 `server.go`, `server_encryption.go` | high |
 | Z-RUN-WAITS | `run` returns after execution finishes; 30 s server timeout; `data.category` on failure | methods.md § run | high |
 | Z-STOP-MENU | `stop` returns an FPGA core to the menu | `run.go:365` → `StopForMenu` → `ReturnToMenu` | medium |
 | Z-MEDIAID | `media.meta {mediaId}` returns `zapScript`; ids survive until a reindex | methods.md § media.meta | medium |

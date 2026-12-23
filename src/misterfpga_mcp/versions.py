@@ -22,6 +22,7 @@ REFS = (2, 12, 0)  # mediaId in results, media.meta, launchers
 CORE_NAMES = (2, 17, 0)  # misterCore, distinctMedia
 LAUNCH_BY_REF = (2, 20, 0)  # zapScript in media.meta
 MINIMUM = LAUNCH_BY_REF  # the oldest version on which every tool works
+ACCESS = (2, 16, 0)  # clients.current, which only doctor asks; its `access` field came in 2.17.0
 SLOT_FIX = (2, 25, 0)  # ASSUMPTION Z-SLOT: the launcher catalog for MiSTer firmware 20261203
 
 UPDATE = "Update it by running Update All on the MiSTer."

@@ -23,6 +23,14 @@ How it works:
   "legacy" (ASSUMPTION Z-LEGACY), which is enough for every method below
   (ASSUMPTION Z-LEGACY-CAPS). We deliberately don't use an API key: configuring
   one makes Core refuse every key-less client, the Zaparoo phone app included.
+- Three Zaparoo settings withdraw that access (ASSUMPTION Z-REFUSED): an API key
+  (the upgrade is answered 401), and encryption or kiosk mode (a plaintext frame
+  is answered with error -32002, then the connection is closed). Which one it was
+  is kept in ``refusal`` and the sentence in ``error``; we keep reconnecting, so
+  switching it off again needs no restart here.
+- ``connected`` means Core has answered, not only that the socket opened. Under
+  kiosk mode the upgrade still succeeds, and counting that as connected would
+  show a working MiSTer for a moment before every refusal.
 """
 
 from __future__ import annotations
@@ -37,26 +45,28 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 
 from . import versions
-from .errors import MethodMissing, MisterError, Unavailable, ZaparooError
+from .errors import Forbidden, MethodMissing, MisterError, Unavailable, ZaparooError
 from .tasks import stop_task
 
 log = logging.getLogger(__name__)
 
 API_PATH = "/api/v0.1"  # ASSUMPTION Z-ENDPOINT
 METHOD_NOT_FOUND = -32601  # JSON-RPC 2.0
+ENCRYPTION_REQUIRED = -32002  # ASSUMPTION Z-REFUSED
 
 # Everything this server may ever send. Nothing under settings.*, device.*,
-# update.*, clients.*, profiles.*, input.*, and no media.generate: those change
+# update.*, clients.* (but clients.current, which only reads), profiles.*, input.*, and no media.generate: those change
 # Zaparoo itself, the device, or other people's limits. tests/test_safety.py
 # pins this set, so widening it is a deliberate, reviewed change.
 ALLOWED_METHODS = frozenset(
     {
         "version",
+        "clients.current",
         "media",
         "media.search",
         "media.meta",
@@ -87,6 +97,38 @@ SETUP_HINT = "Install it from Update All (Tools & Scripts → Zaparoo); the READ
 
 Listener = Callable[[str, dict[str, Any]], None]
 StateListener = Callable[[bool], None]
+Refusal = Literal["api_key", "pairing"]  # pairing: encryption or kiosk mode, which Core words the same
+
+_NO_PAIRING = "this server can't pair (its DESIGN §1.4)"
+KIOSK_OFF = "turn kiosk mode off (on the MiSTer: Zaparoo's Settings, Kiosk mode, Turn off)"
+
+
+def refusal_sentence(refusal: Refusal, label: str) -> str:
+    """Which Zaparoo setting turned this server away, and what to change (ASSUMPTION Z-REFUSED)."""
+    if refusal == "api_key":
+        return (
+            f"Zaparoo on {label} has an API key configured (HTTP 401): remove api_keys from Zaparoo's auth.toml on the "
+            f"MiSTer, because this server sends no key and {_NO_PAIRING}."
+        )
+    return (
+        f"Zaparoo on {label} only serves paired clients (error {ENCRYPTION_REQUIRED}), because kiosk mode or "
+        f"encryption is on: {KIOSK_OFF} or set encryption off in Zaparoo's settings, because {_NO_PAIRING}."
+    )
+
+
+def forbidden_sentence(label: str, method: str, reason: str | None) -> str:
+    """For a ``forbidden`` error from a call (ASSUMPTION Z-REFUSED)."""
+    refused = f"Zaparoo on {label} refused {method} (forbidden{f': {reason}' if reason else ''})"
+    if reason == "kiosk_locked":
+        return f"{refused}: kiosk mode is on, so {KIOSK_OFF}."
+    if reason == "localhost_only":
+        return f"{refused}: Zaparoo answers that only on the MiSTer itself, so do it there."
+    if reason == "role":
+        return (
+            f"{refused}: it doesn't let an unpaired client do that, which is so for everything while kiosk mode is on; "
+            f"{KIOSK_OFF}. If it is already off, {method} needs a paired client, and {_NO_PAIRING}."
+        )
+    return f"{refused}: check that kiosk mode is off on the MiSTer; {_NO_PAIRING}."
 
 
 @dataclass(frozen=True)
@@ -103,6 +145,8 @@ def describe_failure(exc: BaseException, label: str, host: str, port: int) -> st
             f"Zaparoo Core isn't running on {label} (connection refused on port {port}). "
             f"The MiSTer is on, but nothing is listening. {SETUP_HINT}"
         )
+    if isinstance(exc, aiohttp.WSServerHandshakeError) and exc.status == 401:
+        return refusal_sentence("api_key", label)
     if isinstance(exc, aiohttp.WSServerHandshakeError):
         return f"{label} answered on port {port}, but not as Zaparoo's API ({exc.status}): is this Zaparoo Core?"
     if isinstance(exc, TimeoutError | aiohttp.ServerTimeoutError) or (
@@ -121,6 +165,7 @@ class ZaparooClient:
         self.connected = False
         self.version: str | None = None
         self.error: str | None = None
+        self.refusal: Refusal | None = None  # set while Zaparoo is turning us away
         self.last_token: Token | None = None
         self.tried = asyncio.Event()  # set once the first connection attempt has finished, either way
         self._listeners: list[Listener] = []
@@ -168,6 +213,8 @@ class ZaparooClient:
                     raise
                 except (aiohttp.ClientError, OSError, TimeoutError) as exc:
                     self.error = describe_failure(exc, self.label, self.host, self.port)
+                    refused = isinstance(exc, aiohttp.WSServerHandshakeError) and exc.status == 401
+                    self.refusal = "api_key" if refused else None
                     log.info("%s: %s", self.label, self.error)
                 finally:
                     was_up, self.connected = self.connected, False
@@ -181,13 +228,12 @@ class ZaparooClient:
 
     async def _serve(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         self._ws = ws
-        self.connected = True
-        self.error = None
+        if self.refusal is None:
+            self.error = None  # after a refusal, keep saying why until Core answers
         self.version = None  # read again below: it may have been updated since the last connection
         self._last_heard = time.monotonic()
-        log.info("%s: connected to Zaparoo Core", self.label)
         pinger = asyncio.create_task(self._ping(ws), name=f"zaparoo ping {self.label}")
-        primer = asyncio.create_task(self._prime(), name=f"zaparoo prime {self.label}")
+        primer = asyncio.create_task(self._prime(ws), name=f"zaparoo prime {self.label}")
         try:
             async for msg in ws:
                 self._last_heard = time.monotonic()
@@ -199,17 +245,38 @@ class ZaparooClient:
             await stop_task(pinger, 1.0, f"Zaparoo ping for {self.label}")
             await stop_task(primer, 1.0, f"Zaparoo version read for {self.label}")
 
-    async def _prime(self) -> None:
-        """Read the version once per connection; set ``tried`` when it's in (or failed)."""
+    async def _prime(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        """Read the version once per connection, which is also how we learn that Core admits us.
+
+        Sets ``connected``, unless the read found a refusal or a lost connection, and then ``tried``.
+        """
         try:
-            info = await self.call("version")
-            self.version = str(info.get("version")) if isinstance(info, dict) else None
-        except MisterError as exc:
-            log.warning("%s: couldn't read Zaparoo's version: %s", self.label, exc)
+            try:
+                info = await self._request(ws, "version", None, DEFAULT_TIMEOUT)
+                self.version = str(info.get("version")) if isinstance(info, dict) else None
+            except Unavailable:
+                if self.refusal is not None:
+                    self.tried.set()
+                    await ws.close()  # Core closes it itself; don't depend on that
+                return
+            except MisterError as exc:
+                log.warning("%s: couldn't read Zaparoo's version: %s", self.label, exc)
+            self.connected, self.refusal, self.error = True, None, None
+            log.info("%s: connected to Zaparoo Core", self.label)
         finally:
             self.tried.set()
-        if self.connected:
-            self._state(True)
+        self._state(True)
+
+    def _refused(self) -> None:
+        """Core answered a frame with -32002: nothing on this connection will be served (ASSUMPTION Z-REFUSED)."""
+        sentence = refusal_sentence("pairing", self.label)
+        if self.refusal != "pairing":  # once, not at every reconnect
+            log.warning("%s", sentence)
+        self.refusal, self.error = "pairing", sentence
+        was_up, self.connected = self.connected, False
+        self._fail_pending(Unavailable(sentence))
+        if was_up:
+            self._state(False)
 
     async def _ping(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         while True:
@@ -232,6 +299,10 @@ class ZaparooClient:
             log.debug("%s: ignoring a frame that isn't JSON: %.80s", self.label, text)
             return
         if not isinstance(msg, dict):
+            return
+        err = msg.get("error")
+        if isinstance(err, dict) and err.get("code") == ENCRYPTION_REQUIRED:
+            self._refused()  # sent with a null id; the same if it ever carries the request's
             return
         msg_id = msg.get("id")
         if isinstance(msg_id, str) and msg_id in self._pending:
@@ -282,13 +353,17 @@ class ZaparooClient:
     async def call(self, method: str, params: dict[str, Any] | None = None, timeout: float = DEFAULT_TIMEOUT) -> Any:
         """Send one request and return its ``result``.
 
-        Raises ZaparooError for an error reply, or MethodMissing when the reply says there is no such method.
-        That is turned into its sentence here, the one place that knows the method and the version, so that no
-        tool needs its own case for an old Zaparoo.
+        Raises ZaparooError for an error reply, MethodMissing when the reply says there is no such method, or
+        Forbidden when it says this client may not. Those two are turned into their sentences here, the one place
+        that knows the method and the version, so that no tool needs its own case for them.
         """
         if method not in ALLOWED_METHODS:
             raise ValueError(f"{method!r} is not a Zaparoo method this server sends")  # a bug, not user input
-        ws = self.require()
+        return await self._request(self.require(), method, params, timeout)
+
+    async def _request(
+        self, ws: aiohttp.ClientWebSocketResponse, method: str, params: dict[str, Any] | None, timeout: float
+    ) -> Any:
         req_id = str(uuid.uuid4())
         frame: dict[str, Any] = {"jsonrpc": "2.0", "id": req_id, "method": method}
         if params is not None:
@@ -301,9 +376,11 @@ class ZaparooClient:
             async with asyncio.timeout(timeout):
                 return await fut
         except ZaparooError as exc:
-            if exc.code != METHOD_NOT_FOUND:
-                raise
-            raise MethodMissing(versions.method_missing(self.label, self.version, method)) from None
+            if exc.code == METHOD_NOT_FOUND:
+                raise MethodMissing(versions.method_missing(self.label, self.version, method)) from None
+            if exc.category == "forbidden":  # ASSUMPTION Z-REFUSED
+                raise Forbidden(forbidden_sentence(self.label, method, exc.reason)) from None
+            raise
         except TimeoutError:
             raise MisterError(
                 f"Zaparoo on {self.label} didn't answer {method} within {timeout:.0f}s. "

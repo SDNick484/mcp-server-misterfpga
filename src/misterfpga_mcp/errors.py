@@ -30,6 +30,13 @@ class MethodMissing(MisterError):
     """
 
 
+class Forbidden(MisterError):
+    """Zaparoo says this client may not make that call (``data.category`` "forbidden").
+
+    Not a ZaparooError, for MethodMissing's reason: a handler's "that game isn't there" would be wrong.
+    """
+
+
 class ZaparooError(MisterError):
     """Zaparoo Core answered with an error. ``category`` is its error.data.category, when it sent one."""
 

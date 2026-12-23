@@ -52,6 +52,20 @@ This server talks to Zaparoo without a key or pairing: on MiSTer, Zaparoo admits
 clients from the LAN (`Z-LEGACY` below). Don't configure a Zaparoo API key for it: once any key is
 configured, Zaparoo refuses every client without one, the Zaparoo phone app included.
 
+**Three Zaparoo settings turn this server away** (`Z-REFUSED`), because it sends no key and can't pair
+([DESIGN §1.4](https://github.com/SDNick484/mcp-server-misterfpga/blob/main/docs/DESIGN.md)).
+`get_status`, `check`, `doctor`, and the failing tool say which, and the server keeps reconnecting, so it
+recovers on its own once the setting is off:
+
+| Zaparoo setting | What you see | Fix, on the MiSTer |
+| --- | --- | --- |
+| Kiosk mode (Zaparoo 2.23.0 and later) | error -32002 | Zaparoo's Settings, Kiosk mode, Turn off |
+| Encryption | error -32002 (the same answer as kiosk mode) | set encryption off in Zaparoo's settings |
+| An API key | HTTP 401 | remove `api_keys` from Zaparoo's `auth.toml` |
+
+`doctor` also prints the access and capabilities Zaparoo granted; on a normal MiSTer that is `legacy`
+with `screenshot` among them.
+
 ### 2. SSH (for MiSTer.ini, save backups, attract-mode detection and the running core)
 
 MiSTer's root password is `1`. Give it a key once, from the machine this server runs on:
@@ -183,7 +197,10 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
   be read without widening the command list. So when there is more than one, `set_ini` names them in a
   warning and doesn't promise the change takes effect.
 - **No Zaparoo settings, profiles, playtime limits, device power or Zaparoo updates:** the
-  methods it may send are an allow-list, pinned by a test.
+  methods it may send are an allow-list, pinned by a test. The one `clients.*` method on it,
+  `clients.current`, only reads what this server was granted.
+- **No pairing, API key, or turning kiosk mode off:** while Zaparoo requires one, nothing that goes
+  through it works.
 - **`set_ini` refuses** `main` (another Main binary), `bootcore`, `shared_folder` and `debug`,
   plus array keys (`player_1_controller`, ...); values are checked against MiSTer's own table.
 - **Never guess a MiSTer.** An action that could mean either MiSTer is refused, naming both.
@@ -498,6 +515,7 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `Z-ENDPOINT` | high | simulator-only | Zaparoo's API: JSON-RPC 2.0 over `ws://<host>:7497/api/v0.1`; `ping` → `pong` |
 | `Z-LEGACY` | high | hardware-verified | MiSTer admits unauthenticated LAN clients (no encryption by default) |
 | `Z-LEGACY-CAPS` | high | simulator-only | such a client may launch, search, screenshot, use NFC; not device or update methods |
+| `Z-REFUSED` | high | simulator-only | what an API key (401), encryption or kiosk mode (-32002), and a refused method (`forbidden`) look like |
 | `Z-RUN-WAITS` | high | simulator-only | `run` returns after the launch finishes, with categorized errors |
 | `Z-STOP-MENU` | medium | simulator-only | `stop` returns an FPGA core to the menu |
 | `Z-MEDIAID` | medium | hardware-verified | `media.meta` by `mediaId` gives the launch script; ids last until a reindex |
