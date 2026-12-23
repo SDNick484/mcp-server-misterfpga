@@ -27,7 +27,7 @@ def test_full_entry():
         {
             "hosts": [
                 {
-                    "host": "192.168.1.71",
+                    "host": "192.0.2.71",
                     "name": "Family Room",
                     "model": "SuperStation One",
                     "manufacturer": "Retro Remake",
@@ -56,17 +56,17 @@ def test_problems_are_sentences_and_the_rest_still_loads():
     write(
         {
             "hosts": [
-                {"host": "192.168.1.70:7497"},
-                {"host": "192.168.1.71", "name": "a/b"},
-                {"host": "192.168.1.72", "zaparoo_port": 99999, "ssh": {"password": "1"}},
-                {"host": "192.168.1.72"},
+                {"host": "192.0.2.70:7497"},
+                {"host": "192.0.2.71", "name": "a/b"},
+                {"host": "192.0.2.72", "zaparoo_port": 99999, "ssh": {"password": "1"}},
+                {"host": "192.0.2.72"},
                 42,
             ],
             "backup_keep": 0,
         }
     )
     s = load_settings()
-    assert [h.host for h in s.hosts] == ["192.168.1.71", "192.168.1.72"]
+    assert [h.host for h in s.hosts] == ["192.0.2.71", "192.0.2.72"]
     assert s.hosts[0].name is None and s.hosts[1].zaparoo_port == 7497
     text = " | ".join(s.problems)
     for expected in (
