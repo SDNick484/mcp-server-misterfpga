@@ -328,7 +328,7 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "Play history and screenshots need Zaparoo Core 2.10.0, refs and listing systems 2.12.0, core names and "
         "one history row per game 2.17.0, and launching a game by ref (media.meta's zapScript) 2.20.0; "
         "game details and the favorites filter 2.12.0, availableImageTypes 2.14.0, cover art at a bounded size "
-        "(media.image's maxSize) 2.14.0; "
+        "(media.image's maxSize) 2.14.0; save states on MiSTer 2.21.0; "
         "doctor's clients.current 2.16.0. An older Core answers a missing method with JSON-RPC -32601 and ignores "
         "unknown params.",
         "zaparoo-core pkg/api/models, pkg/api/server.go and pkg/api/methods at each x.y.0 tag, 2.6.2 to 2.20.0; "
@@ -347,6 +347,19 @@ ASSUMPTIONS: tuple[Assumption, ...] = (
         "media_meta.go buildMediaMetaResponse, media_image.go HandleMediaImage and mediaImageNoImageError; "
         "pkg/database/tags/tags.go TagUserFavorite",
         "medium",
+    ),
+    Assumption(
+        "Z-CONTROL",
+        "media.control {action, args: {slot}} acts on the running game, one started from the MiSTer's menu included. "
+        "save_state and load_state press the core's save-state hotkey for slot 1 to 4 (a string, default 1) from Core "
+        "2.21.0; save_ram writes the in-game save from 2.22.0, with Zaparoo's build of Main. launcherControls lists "
+        "save_state for every FPGA core; one without save states fails when asked. Success means sent, not saved.",
+        "zaparoo-core pkg/platforms/mister/controls.go (savestate, saveRAM, withCoreControls: absent at v2.20.0, "
+        "present at v2.21.0, saveRAM at v2.22.0), tracker/tracker.go trackedMedia, pkg/platforms/controls.go SlotArg, "
+        "pkg/api/methods/media_control.go HandleMediaControl, all to v2.25.0",
+        "medium",
+        note="Read from source, not seen on a MiSTer. Main_MiSTer user_io.cpp process_ss writes a changed state to the "
+        "SD card and shows 'Saving the state' on the TV.",
     ),
     Assumption(
         "Z-SLOT",

@@ -42,11 +42,17 @@ def test_parse(text, parsed):
         ("2.10.0", {"history", "screenshot"}),
         ("2.19.0", {"history", "screenshot"}),
         ("2.20.0", {"history", "screenshot", "launch", "nfc_write", "nfc_map"}),
+        ("2.21.0", {"history", "screenshot", "launch", "nfc_write", "nfc_map", "save_state"}),
     ],
 )
 def test_the_boundaries(version, capabilities):
     lacking = {c for f in versions.missing(version) for c in f.capabilities}
-    assert {"history", "screenshot", "launch", "nfc_write", "nfc_map"} - lacking == capabilities
+    assert {"history", "screenshot", "launch", "nfc_write", "nfc_map", "save_state"} - lacking == capabilities
+
+
+def test_the_minimum_is_the_newest_thing_a_tool_needs():
+    """Otherwise too_old would say "2.20.0 is older than 2.20.0"."""
+    assert max(f.since for f in versions.FEATURES) == versions.MINIMUM
 
 
 async def test_2_6_2_lists_only_what_works_and_says_update(configured: Simulation):
@@ -57,12 +63,12 @@ async def test_2_6_2_lists_only_what_works_and_says_update(configured: Simulatio
         assert not {"launch", "history", "screenshot", "nfc_write", "nfc_map"} & set(status["capabilities"])
         assert {"search", "nfc_read", "update", "ini_write", "backup_saves"} <= set(status["capabilities"])
         (limitation,) = status["limitations"]
-        for part in ("2.6.2", "2.20.0", "play history", "screenshots", "launching a game", "Update All"):
+        for part in ("2.6.2", "2.21.0", "play history", "screenshots", "launching a game", "Update All"):
             assert part in limitation
 
         for tool in ("mister_play_history", "mister_list_systems", "mister_take_screenshot"):
             why = error(await c.call_tool(tool, {"host": "Family Room"}))
-            assert "2.6.2" in why and "2.20.0" in why and "Update All" in why and "Method not found" not in why
+            assert "2.6.2" in why and "2.21.0" in why and "Update All" in why and "Method not found" not in why
 
         # A game it has: the rows come back without refs, and the note says why.
         found = ok(await c.call_tool("mister_search_games", {"query": "metroid", "host": "Family Room"}))
@@ -73,6 +79,26 @@ async def test_2_6_2_lists_only_what_works_and_says_update(configured: Simulatio
         # With a current MiSTer beside it, "nothing matched" is said of that one only.
         both = ok(await c.call_tool("mister_search_games", {"query": "zzz"}))
         assert "Nothing matched 'zzz' on Office." in both["note"] and "2.6.2 on Family Room" in both["note"]
+    finally:
+        await c.__aexit__(None, None, None)
+
+
+async def test_2_20_0_loses_only_save_states(configured: Simulation):
+    m = office(configured)
+    m.zaparoo.version = "2.20.0"
+    c = await connect()
+    try:
+        assert ok(await c.call_tool("mister_launch", {"game": "Office/101"}))["outcome"] == "done"
+        both = ok(await c.call_tool("mister_get_status", {}))["hosts"]
+        assert set(both[1]["capabilities"]) - set(both[0]["capabilities"]) == {"save_state"}
+        assert both[0]["now_playing"]["controls"] == []
+        (limitation,) = both[0]["limitations"]
+        assert "2.20.0 on Office is older than 2.21.0" in limitation
+        assert "these don't work: saving and loading a running game's state. Update it" in limitation
+        for tool in ("mister_save_state", "mister_load_state"):
+            assert "Update All" in error(await c.call_tool(tool, {"slot": 1, "host": "Office"}))
+        assert "media.control" not in m.zaparoo.methods
+        assert "mister_save_state" not in error(await c.call_tool("mister_launch", {"game": "Office/102"}))
     finally:
         await c.__aexit__(None, None, None)
 
@@ -114,7 +140,10 @@ async def test_method_not_found_on_a_new_enough_version_is_still_a_sentence(conf
 @pytest.mark.parametrize(
     ("version", "level", "words"),
     [
-        ("2.6.2", "fail", "older than 2.20.0"),
+        ("2.6.2", "fail", "older than 2.21.0"),
+        ("2.19.0", "fail", "launching a game"),
+        ("2.20.0", "warn", "don't work: saving and loading a running game's state."),
+        ("2.20.0", "warn", "without loading"),  # still what it warned of before
         ("2.24.0", "warn", "without loading"),
         ("2.25.0", "ok", "2.25.0"),
         ("DEVELOPMENT", "ok", "treated as new enough"),

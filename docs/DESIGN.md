@@ -37,7 +37,7 @@ sources point to a simpler and safer split.
    - systems, and launchers with their MiSTer core;
    - `media.started` / `media.stopped` push notifications.
 
-   **Minimum version: 2.20.0** (added 2026-12-22, after a SuperStation One with 2.6.2 answered "Method
+   **Minimum version: 2.21.0** for every tool, 2.20.0 to launch games (added 2026-12-22, after a SuperStation One with 2.6.2 answered "Method
    not found"). Read from zaparoo-core's `pkg/api` at each `x.y.0` tag (Z-VERSIONS):
 
    | Needed for | Name | First in |
@@ -49,6 +49,8 @@ sources point to a simpler and safer split.
    | cover art at a bounded size | `maxSize` on `media.image` (the method is 2.12.0; 2.12 ignores it and 2.13 refuses it) | 2.14.0 |
    | core names, one history row per game | `misterCore`, `distinctMedia` | 2.17.0 |
    | launching by ref, NFC card writes and mappings | `zapScript` in `media.meta`'s answer | 2.20.0 |
+   | saving and loading states | `save_state` and `load_state` on MiSTer's cores (`media.control` is 2.10.0, with no MiSTer action until then) | 2.21.0 |
+   | writing the in-game save | `save_ram`, only with Zaparoo's build of Main; not counted in the minimum | 2.22.0 |
    | the access `doctor` reports | `clients.current` (its `access` field: 2.17.0) | 2.16.0 |
 
    An old Core is partly supported rather than refused, because MiSTer.ini, backups, and card reading
@@ -168,6 +170,7 @@ deploy/alpine/    initd, run.sh, install.sh, env.example, smoke-test.sh
 | `get_status` | active media, indexing state, version | core name (`/tmp/CORENAME`), SAM state, free space | reports what it can; `limitations` says what's missing and why |
 | `list_systems`, `search_games`, `game_details`, `play_history` | required | — | limitation: "install Zaparoo Core (update_all → Zaparoo)" |
 | `launch`, `return_to_menu` | required | `return_to_menu` fallback: `load_core /media/fat/menu.rbf` | — |
+| `save_state`, `load_state` | required | attract mode, to spare your states from a demo | a warning that it could be a demo |
 | `screenshot` | required (grandfathered legacy) | — | — |
 | `list_nfc`, `write_nfc_card`, `map_nfc_card` | required | — | — |
 | `get_ini`, `set_ini` | — | required | limitation: "SSH isn't configured: `check --ssh`" |
@@ -179,7 +182,7 @@ capability model honest. A capability is listed only when its backend is connect
 access check passes. `doctor` probes, for example, whether screenshot access is still granted to
 legacy clients.
 
-**Capability names:** `search`, `details`, `cover_art`, `favorites`, `launch`, `history`, `screenshot`, `nfc_read`, `nfc_write`,
+**Capability names:** `search`, `details`, `cover_art`, `favorites`, `launch`, `save_state`, `history`, `screenshot`, `nfc_read`, `nfc_write`,
 `nfc_map`, `ini_read`, `ini_write`, `backup_saves`, `update`, `attract_detection`, `core_name`.
 
 ### Setting up a MiSTer (README section, Q9)
@@ -246,7 +249,7 @@ comma-separated override, as in Harmony.
 
 ## 6. Tools
 
-Fourteen tools. The prompt's list is kept, except: `list_hosts` is folded into `get_status`; and
+Seventeen tools. The prompt's list is kept, except: `list_hosts` is folded into `get_status`; and
 `list_cores` becomes `list_systems`, because Zaparoo models cores as each system's launcher.
 Each system row carries its core. `create_nfc_mappings` splits into `write_nfc_card` and
 `map_nfc_card`, the two different ways a card gets a game (below). `play_history` is new.
@@ -266,7 +269,7 @@ class HostStatus(TypedDict):
     reachable: bool
     zaparoo: BackendState        # {connected, version, error}; version from `version`
     ssh: BackendState | None     # None when not configured
-    now_playing: NowPlaying | None  # {ref, game, system, system_name, started, source}
+    now_playing: NowPlaying | None  # {ref, game, system, system_name, started, controls}
     core: str | None             # /tmp/CORENAME ("MENU" in the menu); needs SSH
     attract_mode: bool | None    # SAM cycling games; None: can't tell; needs SSH
     library: Library | None      # {indexed, indexing, total_media}
@@ -362,6 +365,27 @@ games".
   command over SSH (`load_core /media/fat/menu.rbf`, §8), once, then confirm again. Same rate
   limit charge. The result says which way worked, and never claims the menu unconfirmed.
 - **Destructive** because unsaved progress in the running game is lost (Batocera's `quit_game`).
+
+**`save_state(slot?, host?)`** and **`load_state(slot, host?)`** `_DESTRUCTIVE` (added 2026-12-22)
+
+- `media.control {action, args: {slot}}` (Z-CONTROL): Core presses the core's save-state hotkey. This is the way
+  to keep progress before `return_to_menu`, so `launch`'s refusal mentions it when the game lists `save_state`.
+- Two tools and not one with an `action`, because a tier belongs to a tool: `save_state` is everyday, and
+  `load_state` is costly, since it throws away the progress since that state.
+- **`save_state` is destructive too:** it replaces what the slot held, with no copy kept and no way to see from
+  here whether the slot was empty. That is `write_nfc_card`'s case (a card's contents), not `launch`'s.
+- `slot` is 1 to 4. `load_state` requires it. `save_state` without it sends `save_ram` where the game lists that
+  (the in-game save, not the exact spot, and the answer says so), else slot 1.
+- **Result:** `{host, outcome: "sent" | "dry_run", action, slot, detail, warnings}`. Never `done`: Core answers
+  when the key is pressed, whatever the core did with it, so the answer points to the TV.
+- **Refuses** when no game is running, when that can't be read (`CannotTell`), when the game doesn't list the
+  action, and in attract mode: a demo's state would replace the person's own. When attract mode can't be told
+  (no SSH, or an unclear answer), it sends and warns, because refusing would lose the progress it is there to save.
+- `now_playing.controls` is `launcherControls` cut to these three. Core attaches its controls to every FPGA core's
+  launcher and checks for save states only when asked, so `save_state` listed doesn't mean the core has them; that
+  refusal has its own sentence. It is recognized by Core's text, because its category is only `internal`.
+- A running script needs no check of its own: it runs in the menu core with no game, which is refused already (the
+  sentence names the script).
 
 **`screenshot(host?)`** `_ACT` (not read-only: MiSTer writes the file to `/media/fat/screenshots`)
 
@@ -484,6 +508,8 @@ games".
 - **No path, ZapScript, or shell command ever comes from the model.**
   - ZapScript is built only from a `media.meta` result for a ref, `**launch.system:<id>` from a
     validated system id, or the update constant.
+  - `media.control` gets one of three constant actions and a slot from 1 to 4. It can also reset or stop a game,
+    open the menu, and take a cheat by name; none of that can be asked for.
   - The `unsafe` flag on `run` is never set. Zaparoo's own `**execute` is behind
     `allow_execute` anyway.
 - **SSH runs a closed set of commands.** Each is a constant, and the arguments are validated and
@@ -532,6 +558,7 @@ games".
     - `media.meta`
     - `media.image` (read-only: one game's art)
     - `media.active`
+    - `media.control` (`save_state`, `load_state`, and `save_ram` only, with no argument but the slot)
     - `media.history`
     - `media.history.top`
     - `systems`
@@ -548,7 +575,7 @@ games".
     `clients.current`), `profiles.*`, `media.generate`, `input.*`. A unit test pins the set.
 - **Annotations.**
   - `_READ`: the read tools (§6).
-  - `_DESTRUCTIVE`: `return_to_menu`, `run_update`, `write_nfc_card`.
+  - `_DESTRUCTIVE`: `return_to_menu`, `save_state`, `load_state`, `run_update`, `write_nfc_card`.
   - `_ACT` / `_ACT_IDEMPOTENT`: the rest.
   - `open_world_hint=False` everywhere: LAN only.
 - **Rate limits per host** (token buckets):
@@ -558,6 +585,7 @@ games".
   | launches + returns to menu | 4 | 1 per 15 s |
   | screenshots | 6 | 1 per 10 s |
   | cover art | 10 | 1 per 5 s |
+  | save-state, load-state, and `save_ram` requests | 6 | 1 per 10 s |
   | INI writes | 10 | 1 per 6 s |
   | NFC writes and mappings | 10 | 1 per 3 s |
   | backups | 1 in flight | — |
@@ -615,6 +643,7 @@ Assumption ids, prefix by source: `Z-` Zaparoo, `M-` MiSTer, `S-` SAM, `U-` Upda
 | H-SS1 | The SuperStation One runs MiSTer Linux with the same paths and Zaparoo support | none | low |
 | Z-VERSIONS | The first Core version with each method and field used (§1); older ones answer -32601 and ignore unknown params | Core `pkg/api` at each tag | high |
 | Z-META | `media.meta`'s tags, `property:description`, and `availableImageTypes`; `media.image {mediaId, maxSize}` → base64, `not_found` without art; `tags: ["user:favorite"]` filters search | Core v2.25.0 docs/api, `media_meta.go`, `media_image.go` | medium |
+| Z-CONTROL | `media.control {action, args: {slot}}` reaches the running game, also one started from the MiSTer's menu: `save_state` and `load_state` for slots 1 to 4 (2.21.0), `save_ram` (2.22.0, Zaparoo's Main). Listed for every FPGA core; a core without save states fails when asked. Success means sent | Core v2.20.0 to v2.25.0 `mister/controls.go`, `tracker.go`, `media_control.go` | medium |
 | Z-SLOT | Below Core 2.25.0, some games may open without loading on MiSTer firmware 20261203 | mrext `4b2c0e8`; launcher catalogs v0.1.1 and v0.1.2 | medium |
 
 ## 10. Play tracking (phase 2, designed now)

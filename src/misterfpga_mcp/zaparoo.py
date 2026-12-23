@@ -72,6 +72,7 @@ ALLOWED_METHODS = frozenset(
         "media.meta",
         "media.image",
         "media.active",
+        "media.control",  # only host.CONTROLS, and only a save-state slot as argument (MisterHost.control)
         "media.history",
         "media.history.top",
         "systems",

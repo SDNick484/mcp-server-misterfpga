@@ -8,6 +8,7 @@ then a sustained rate (capacity, tokens per second):
   FPGA; a model flipping between games in a loop is the case to stop.
 - screenshots: 6, then one per 10 s. Each writes a PNG to the SD card.
 - cover art: 10, then one per 5 s. Core reads and resizes the art and keeps the thumbnail on the SD card.
+- save-state, load-state and save_ram requests: 6, then one per 10 s. A save writes up to several MB to the SD card.
 - MiSTer.ini writes: 10, then one per 6 s. Each keeps a backup file.
 - NFC writes and mappings: 10, then one per 3 s.
 - updates: one per hour. Update All replaces cores and may reboot.
@@ -20,6 +21,7 @@ from .ratelimit import TokenBucket
 LAUNCH = (4.0, 1 / 15)
 SCREENSHOT = (6.0, 1 / 10)
 COVER = (10.0, 1 / 5)
+CONTROL = (6.0, 1 / 10)
 INI_WRITE = (10.0, 1 / 6)
 NFC = (10.0, 1 / 3)
 UPDATE = (1.0, 1 / 3600)
