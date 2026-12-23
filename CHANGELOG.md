@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Security
 
 - `mister_launch` and `mister_run_update` refuse when they can't read what the MiSTer is running (SSH is set up but fails, and Zaparoo reports no game), instead of taking that for the menu. `mister_return_to_menu` says it couldn't check, and without `host` asks for one. On a MiSTer with no SSH set up they still work, with a warning that only Zaparoo was asked.
