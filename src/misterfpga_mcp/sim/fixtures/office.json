@@ -123,9 +123,38 @@
    "name": "Super Metroid",
    "path": "SNES/Super Metroid (USA).sfc",
    "relativePath": "SNES/Super Metroid (USA).sfc",
-   "hasCover": false,
+   "hasCover": true,
    "zapScript": "@SNES/Super Metroid",
-   "tags": []
+   "tags": [
+    {
+     "type": "region",
+     "tag": "us"
+    },
+    {
+     "type": "user",
+     "tag": "favorite"
+    }
+   ],
+   "cover": true,
+   "titleTags": [
+    {
+     "type": "genre",
+     "tag": "action:platformer"
+    },
+    {
+     "type": "year",
+     "tag": "1994"
+    },
+    {
+     "type": "players",
+     "tag": "1"
+    },
+    {
+     "type": "developer",
+     "tag": "nintendo"
+    }
+   ],
+   "description": "A bounty hunter returns to a hostile planet to recover a stolen specimen."
   },
   {
    "mediaId": 102,
@@ -194,6 +223,10 @@
     {
      "type": "region",
      "tag": "world"
+    },
+    {
+     "type": "user",
+     "tag": "favorite"
     }
    ],
    "disambiguatingTags": [

@@ -121,6 +121,9 @@ software/systems engineer: be technical and concrete, with specific examples.
   `busy`, `forbidden` + `reason` `role` | `kiosk_locked` | `localhost_only`, ...).
 - `media.meta {mediaId}` → `media.zapScript` (left out when empty), `media.title.name`,
   `media.isMissing`.
+- `media.meta` also → `tags` on the file and on `title`, `properties['property:description'].text` on either,
+  and `availableImageTypes` (2.14.0). `media.image {mediaId, maxSize}` (maxSize 2.14.0) → `{contentType, data}`,
+  category `not_found` without art. `media.search` `tags: ["user:favorite"]` (2.12.0) filters favorites.
 - `media` → `{database: {exists, indexing, totalMedia}, active: [ActiveMedia]}`; `media.active` →
   ActiveMedia or null.
 - `launchers` → `misterCore: {name, file, mglPath}`; `name` is what MiSTer.ini sections use.

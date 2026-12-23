@@ -131,6 +131,50 @@ async def _check_access(r: Report, h: MisterHost, recorded: dict[str, Any]) -> N
         r.add("zaparoo", "access", "ok", detail)
 
 
+async def _record_meta(h: MisterHost, recorded: dict[str, Any]) -> None:
+    """One game's media.meta, so a hardware run captures its real shape (ASSUMPTION Z-META).
+
+    Taken from the search above, a row with cover art first: it has the most fields to show.
+    """
+    search = recorded.get("media.search")
+    rows = search.get("results") if isinstance(search, dict) else None
+    ids = [r for r in rows or [] if isinstance(r, dict) and isinstance(r.get("mediaId"), int)]
+    if not ids:
+        return
+    row = next((r for r in ids if r.get("hasCover")), ids[0])
+    with contextlib.suppress(MethodMissing):
+        recorded["media.meta"] = _scrub_meta(await h.zaparoo.call("media.meta", {"mediaId": row["mediaId"]}))
+
+
+def _scrub_meta(value: Any, key: str = "") -> Any:
+    """media.meta without what doesn't belong in a public fixture; the shape stays.
+
+    Folders are the owner's own (a USB drive, a network share, a folder named after a person), and properties
+    hold file paths and scraped descriptions, which are somebody else's text. Only their length is kept.
+    """
+    if isinstance(value, dict):
+        if key == "properties":
+            return {
+                k: {**v, "text": f"({len(str(v.get('text') or ''))} characters)"} if isinstance(v, dict) else None
+                for k, v in value.items()
+            }
+        return {k: _scrub_meta(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_meta(v) for v in value]
+    if not isinstance(value, str) or not value:
+        return value
+    parts = value.replace("\\", "/").rstrip("/").split("/")
+    if key == "path":
+        return f"/redacted/{parts[-1]}"
+    if key == "parentDir":
+        return "/redacted"
+    if key == "relativePath":
+        return f"{parts[0]}/{parts[-1]}" if len(parts) > 1 else value
+    if key == "zapScript" and (value.startswith("/") or value.count("/") > 1):
+        return "(a path)"
+    return value
+
+
 async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Path | None) -> Report:
     r = Report(h.name)
     s = h.settings
@@ -193,6 +237,7 @@ async def check_host(h: MisterHost, settings: Settings, timeout: float, dump: Pa
                     # An old Zaparoo lacks some of these: the version line has said so, and the rest still run.
                     with contextlib.suppress(MethodMissing):
                         recorded[method] = await h.zaparoo.call(method, params)
+                await _record_meta(h, recorded)
             except (Forbidden, ZaparooError) as exc:
                 # An error with another category is a failed call, not a refusal. Core before 2.20.0 sends none.
                 if isinstance(exc, ZaparooError) and exc.category is not None:

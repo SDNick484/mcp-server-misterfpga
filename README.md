@@ -154,7 +154,8 @@ All tools are prefixed with `mister_` to eliminate namespace collisions when mul
 | --- | --- | --- |
 | `mister_get_status` | each MiSTer: model, what's playing, running core, attract mode, library size, free space, capabilities and limitations | read-only |
 | `mister_list_systems` | systems each MiSTer has games for, with game counts and the core that runs each; `include_empty` adds bare cores with no games, and `hidden` counts what was left out | read-only |
-| `mister_search_games` | find games by name, optionally in one system; each result has a `ref` | read-only |
+| `mister_search_games` | find games by name, optionally in one system; each result has a `ref`; `favorites_only` keeps those marked as favorites in Zaparoo | read-only |
+| `mister_game_details` | what a `ref` is: genre, year, players, description, and more, as scraped by Zaparoo; `cover` adds the box art as an image | read-only |
 | `mister_play_history` | recently played, or most played by total time, from Zaparoo's own records | read-only |
 | `mister_get_ini` | `MiSTer.ini` (or an alternate) parsed into sections, as MiSTer reads it | read-only |
 | `mister_list_nfc` | NFC readers, card mappings, the last card scanned | read-only |
@@ -203,12 +204,15 @@ refused ones with the reason. Prompt `make_nfc_cards`: one card at a time, for a
   through it works.
 - **`set_ini` refuses** `main` (another Main binary), `bootcore`, `shared_folder` and `debug`,
   plus array keys (`player_1_controller`, ...); values are checked against MiSTer's own table.
+- **No marking favorites, free-form tag filters, or scraping.** Those are done in Zaparoo's own app. Scraped
+  descriptions and tags come from the internet and from file names, so they are cut to a length and passed
+  on as data, not instructions.
 - **Never guess a MiSTer.** An action that could mean either MiSTer is refused, naming both.
 - **Never replace a running game.** `launch` and `run_update` refuse, also when what is running can't be read
   (SSH is set up but fails); ending a game is its own call. `launch` also refuses while a script such as Update All
   is running, because the script may reboot the MiSTer (seeing it needs SSH; without it, the result says so).
 - Rate limits per MiSTer: launches and returns to the menu (4, then 1 per 15 s), screenshots,
-  INI writes, NFC, and Update All (once an hour).
+  cover art, INI writes, NFC, and Update All (once an hour).
 
 ### Dry run
 
@@ -541,6 +545,7 @@ HARDWARE_VALIDATION.md says which step confirms each.
 | `U-REBOOT` | high | simulator-only | Update All may reboot when it finishes |
 | `H-SS1` | low | simulator-only | the SuperStation One behaves like any MiSTer here |
 | `Z-VERSIONS` | high | simulator-only | which Zaparoo version first has each method and field used (2.20.0 for all) |
+| `Z-META` | medium | simulator-only | the shape of a game's tags, description, and cover art, and the favorites filter |
 | `Z-SLOT` | medium | simulator-only | below 2.25.0, some games may open without loading on firmware 20261203 |
 
 ## License

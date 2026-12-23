@@ -19,6 +19,7 @@
 - `doctor`, `call` and `--version` say which build is running: `doctor` starts with an `install` line (version, commit or "commit unknown"), `--version` adds the commit when known (`0.1.0 (abc1234)`), and `doctor` and `call` warn (`call` on stderr, still running) when run from a plain install's `venv` beside a `current` release, which deploys never update. New `build.py`.
 - Alternate INI files in the SD card's `INI` folder: `mister_get_ini` lists and reads them, and `mister_set_ini` edits them (`file=INI/<name>.ini`). Two keys new in Main_MiSTer release 20261203, `remember_last_core` and `screenshot_info`, are accepted.
 - `doctor` has an `access` line with the access and capabilities Zaparoo granted this server (`clients.current`, the one method added to the allow-list; Zaparoo 2.16.0 and later). It fails when Zaparoo turns the server away, and warns when `legacy` access lacks `screenshot`.
+- `mister_game_details` says what a game is (tags such as genre, year, and players, the description, and whether the file is missing) and, with `cover`, returns its box art. `mister_search_games` gains `favorites_only`, which also lists the favorites with no `query`. Favorites are read, never set. `media.image` is added to the allowed Zaparoo methods. Details and favorites need Zaparoo 2.12.0 and cover art 2.14.0 (Z-META, not yet tried on a MiSTer).
 
 ### Changed
 

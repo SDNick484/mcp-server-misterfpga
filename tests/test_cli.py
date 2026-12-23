@@ -13,6 +13,7 @@ import pytest
 
 from misterfpga_mcp import cli
 from misterfpga_mcp.cli import normalize
+from misterfpga_mcp.doctor import _scrub_meta
 from misterfpga_mcp.sim.fake_mister import sd_path
 
 from .conftest import family, office
@@ -104,6 +105,27 @@ async def test_doctor_reports_each_layer(configured, tmp_path):
     assert reports["Office"][("backups", "backup_dir")] == "ok"
     recorded = json.loads((dump / "office.json").read_text())
     assert recorded["version"]["platform"] == "mister" and "media.search" in recorded
+    meta = recorded["media.meta"]["media"]  # a game with cover art was picked
+    assert meta["title"]["name"] == "Super Metroid" and meta["path"] == "/redacted/Super Metroid (USA).sfc"
+
+
+def test_the_recorded_media_meta_keeps_its_shape_and_loses_folders_and_text():
+    scrubbed = _scrub_meta(
+        {
+            "media": {
+                "path": "/media/usb0/Alex's games/SNES/Game.sfc",
+                "parentDir": "/media/usb0/Alex's games/SNES",
+                "relativePath": "SNES/Alex's picks/Game.sfc",
+                "zapScript": "/media/usb0/Alex's games/SNES/Game.sfc",
+                "tags": [{"type": "region", "tag": "us"}],
+                "properties": {"property:image-boxart": {"text": "/media/usb0/Alex/x.png", "contentType": ""}},
+                "title": {"properties": {"property:description": {"text": "Scraped words.", "contentType": ""}}},
+            }
+        }
+    )["media"]
+    assert "Alex" not in json.dumps(scrubbed) and "Scraped" not in json.dumps(scrubbed)
+    assert scrubbed["relativePath"] == "SNES/Game.sfc" and scrubbed["tags"] == [{"type": "region", "tag": "us"}]
+    assert scrubbed["title"]["properties"]["property:description"]["text"] == "(14 characters)"
 
 
 @needs_exe

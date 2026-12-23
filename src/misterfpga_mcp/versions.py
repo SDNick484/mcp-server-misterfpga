@@ -19,6 +19,8 @@ Version = tuple[int, int, int]
 
 HISTORY = (2, 10, 0)  # media.history, media.history.top, screenshot, fuzzySystem
 REFS = (2, 12, 0)  # mediaId in results, media.meta, launchers
+IMAGE_TYPES = (2, 14, 0)  # availableImageTypes in media.meta; without it the answer says nothing
+COVERS = (2, 14, 0)  # maxSize on media.image; 2.12 ignores it and sends the full-size art, 2.13 refuses it
 CORE_NAMES = (2, 17, 0)  # misterCore, distinctMedia
 LAUNCH_BY_REF = (2, 20, 0)  # zapScript in media.meta
 MINIMUM = LAUNCH_BY_REF  # the oldest version on which every tool works
@@ -44,6 +46,9 @@ FEATURES = (
     Feature(HISTORY, "loosely spelled system ids in search"),
     Feature(REFS, "refs in search results and play history"),
     Feature(REFS, "listing systems"),
+    Feature(REFS, "game details", ("details",)),
+    Feature(REFS, "searching only favorites", ("favorites",)),
+    Feature(COVERS, "cover art", ("cover_art",)),
     Feature(CORE_NAMES, "core names for MiSTer.ini sections", refines=REFS),
     Feature(CORE_NAMES, "one play history row per game", refines=HISTORY),
     Feature(LAUNCH_BY_REF, "launching a game by ref", ("launch",)),

@@ -85,7 +85,18 @@
    "relativePath": "Genesis/Gunstar Heroes (USA).md",
    "hasCover": false,
    "zapScript": "@Genesis/Gunstar Heroes",
-   "tags": []
+   "tags": [
+    {
+     "type": "user",
+     "tag": "favorite"
+    }
+   ],
+   "titleTags": [
+    {
+     "type": "genre",
+     "tag": "action"
+    }
+   ]
   }
  ],
  "history": [

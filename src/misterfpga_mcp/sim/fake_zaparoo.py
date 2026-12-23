@@ -48,9 +48,14 @@ METHODS_SINCE = {
     "media.history.top": (2, 10, 0),
     "screenshot": (2, 10, 0),
     "media.meta": (2, 12, 0),
+    "media.image": (2, 12, 0),
     "launchers": (2, 12, 0),
     "clients.current": (2, 16, 0),
 }
+
+
+# Fixture keys that media.meta and media.image answer from; search results don't carry them.
+_META_ONLY = {"titleTags", "description", "cover"}
 
 
 class RpcError(Exception):
@@ -254,6 +259,8 @@ class FakeZaparoo:
             drop.add("mediaId")
         if method == "media.meta" and self._older((2, 20, 0)):
             drop.add("zapScript")
+        if self._older((2, 14, 0)):
+            drop.add("availableImageTypes")
         if method == "launchers" and self._older((2, 17, 0)):
             drop.add("misterCore")
         if self._older((2, 7, 0)):
@@ -297,28 +304,40 @@ class FakeZaparoo:
                 for m in d.media
                 if all(w in m["name"].lower() or w in m["path"].lower() for w in words)
                 and (not systems or m["system"]["id"].lower() in systems)
+                and self._has_tags(m, p.get("tags"))
             ]
             limit = int(p.get("maxResults") or 100)
             return {
-                "results": rows[:limit],
+                "results": [{k: v for k, v in m.items() if k not in _META_ONLY} for m in rows[:limit]],
                 "total": min(len(rows), limit),
                 "pagination": {"hasNextPage": len(rows) > limit, "pageSize": limit},
             }
         if method == "media.meta":
-            m = d.by_id(int(p.get("mediaId") or -1))
-            if m is None:
-                raise RpcError("media not found")
+            m = self._row(p)
+            properties: dict[str, Any] = {}
+            if m.get("description"):
+                properties["property:description"] = {"text": m["description"], "contentType": ""}
             return {
                 "media": {
                     "path": m["path"],
+                    "relativePath": m.get("relativePath"),
                     "zapScript": m["zapScript"],
                     "parentDir": m["path"].rsplit("/", 1)[0],
                     "isMissing": bool(m.get("isMissing")),
                     "tags": m.get("tags", []),
                     "properties": {},
-                    "title": {"slug": m["name"].lower(), "name": m["name"], "system": m["system"]},
+                    "availableImageTypes": ["boxart"] if m.get("cover") else [],
+                    "title": {
+                        "slug": m["name"].lower(),
+                        "name": m["name"],
+                        "system": m["system"],
+                        "tags": m.get("titleTags", []),
+                        "properties": properties,
+                    },
                 }
             }
+        if method == "media.image":
+            return self._image(p)
         if method == "media.history":
             return {"entries": d.history[: int(p.get("limit") or 25)]}
         if method == "media.history.top":
@@ -366,6 +385,33 @@ class FakeZaparoo:
         if method == "tokens":
             return {"active": d.tokens_active, "last": d.last_token}
         raise RpcError(f"method not found: {method}", code=-32601)
+
+    def _has_tags(self, media: dict[str, Any], wanted: Any) -> bool:
+        if not wanted or self._older((2, 7, 0)):  # an older Core ignores the parameter
+            return True
+        has = {f"{t['type']}:{t['tag']}" for t in media.get("tags", [])}
+        return all(tag in has for tag in wanted)
+
+    def _row(self, p: dict[str, Any]) -> dict[str, Any]:
+        m = self.device.by_id(int(p.get("mediaId") or -1))
+        if m is None:
+            raise RpcError("media not found", data={"category": "media_not_found"})
+        return m
+
+    def _image(self, p: dict[str, Any]) -> dict[str, Any]:
+        """media.image (ASSUMPTION Z-META): 2.13.0 began refusing unknown params, 2.14.0 added maxSize."""
+        known = {"mediaId", "system", "path", "imageTypes"}
+        if not self._older((2, 14, 0)):
+            known.add("maxSize")
+        if not self._older((2, 17, 0)):
+            known.add("delivery")
+        if not self._older((2, 13, 0)) and set(p) - known:
+            raise RpcError("invalid params: unknown field", data={"category": "invalid_params"})
+        m = self._row(p)
+        if not m.get("cover"):
+            raise RpcError(f"no image found for media: path={m['path']!r}", data={"category": "not_found"})
+        data = base64.b64encode(tiny_png()).decode()
+        return {"contentType": "image/png", "data": data, "typeTag": "property:image-boxart"}
 
     async def _run(self, text: str) -> None:
         d = self.device

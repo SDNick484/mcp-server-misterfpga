@@ -40,6 +40,7 @@ SCRIPT_PATH = "/tmp/script"  # ASSUMPTION S-SCRIPT: what Main and Zaparoo run a 
 CONFIRM_SECONDS = 10.0
 CARD_FRESH = timedelta(minutes=2)
 _UID = re.compile(r"[0-9a-f]{4,64}")
+_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
 _SYSTEM_ID = re.compile(r"[A-Za-z0-9_+-]{1,40}")
 _SAMD_DAEMON = re.compile(r"(\S*/)?samd daemon(\s.*)?")  # one process's arguments; not `samd index`, `samd status`, ...
 
@@ -94,6 +95,54 @@ def _outcome(host: str, outcome: Literal["done", "unchanged", "dry_run"], detail
     return {"host": host, "outcome": outcome, "detail": detail, "warnings": [w for w in warn if w]}
 
 
+class GameDetails(TypedDict):
+    ref: str
+    host: str
+    name: str
+    system: str
+    system_name: str
+    path: str  # launcher-relative, or just the file name
+    missing: bool  # the indexed file isn't there right now
+    tags: dict[str, list[str]]  # {type: values}, e.g. {"genre": ["action"], "year": ["1994"]}
+    description: str | None  # untrusted text from a scraper
+    description_truncated: bool
+    image_types: list[str] | None  # None: this Zaparoo doesn't say
+    cover: str | None  # the content type of the attached image
+    note: str | None  # what is missing, and why
+
+
+def _clip(value: object, limit: int) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else f"{text[: limit - 3]}..."
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _tags(*lists: object) -> dict[str, list[str]]:
+    """The file's and the title's tags, merged and grouped by type (ASSUMPTION Z-META)."""
+    out: dict[str, list[str]] = {}
+    for tags in lists:
+        for t in tags if isinstance(tags, list) else []:
+            kind, value = _clip(_dict(t).get("type"), limits.TAG_MAX), _clip(_dict(t).get("tag"), limits.TAG_MAX)
+            if not (kind and value) or (kind not in out and len(out) >= limits.TAG_TYPES_MAX):
+                continue
+            values = out.setdefault(kind, [])
+            if value not in values and len(values) < limits.TAG_VALUES_MAX:
+                values.append(value)
+    return out
+
+
+def _description(*scopes: dict[str, Any]) -> str:
+    """The first ``property:description`` among the file's and then the title's properties (ASSUMPTION Z-META)."""
+    for scope in scopes:
+        text = _dict(_dict(scope.get("properties")).get("property:description")).get("text")
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+    return ""
+
+
 def run_error(exc: ZaparooError, host: str, what: str) -> MisterError:
     """A readable sentence for a failed `run` (ASSUMPTION Z-RUN-WAITS)."""
     reason = exc.reason or ""
@@ -129,6 +178,7 @@ class MisterHost:
         self.shell = MisterShell(self.name, settings.host, settings.ssh) if settings.ssh is not None else None
         self.launch_bucket: TokenBucket = limits.bucket(limits.LAUNCH)
         self.screenshot_bucket: TokenBucket = limits.bucket(limits.SCREENSHOT)
+        self.cover_bucket: TokenBucket = limits.bucket(limits.COVER)
         self.ini_bucket: TokenBucket = limits.bucket(limits.INI_WRITE)
         self.nfc_bucket: TokenBucket = limits.bucket(limits.NFC)
         self.update_bucket: TokenBucket = limits.bucket(limits.UPDATE)
@@ -328,7 +378,19 @@ class MisterHost:
         limits_: list[str] = []
         if self.zaparoo.connected:
             lacking = {c for f in versions.missing(self.zaparoo.version) for c in f.capabilities}
-            every = ["search", "launch", "history", "screenshot", "nfc_read", "nfc_write", "nfc_map", "update"]
+            every = [
+                "search",
+                "details",
+                "cover_art",
+                "favorites",
+                "launch",
+                "history",
+                "screenshot",
+                "nfc_read",
+                "nfc_write",
+                "nfc_map",
+                "update",
+            ]
             caps += [c for c in every if c not in lacking]
             old = versions.too_old(self.name, self.zaparoo.version)
             if old is not None:
@@ -364,10 +426,16 @@ class MisterHost:
         return caps, limits_
 
     # --- games -------------------------------------------------------------------------------
-    async def search(self, query: str, system: str | None, limit: int) -> list[dict[str, Any]]:
+    async def search(self, query: str, system: str | None, limit: int, favorites: bool = False) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"query": query, "maxResults": limit, "fuzzySystem": True}
         if system:
             params["systems"] = [system]
+        if favorites:
+            # Before 2.12.0 there are no favorites to find, and before 2.7.0 `tags` is ignored: every game would
+            # come back as one.
+            if versions.older_than(self.zaparoo.version, versions.REFS):
+                raise MisterError(versions.too_old(self.name, self.zaparoo.version) or "")
+            params["tags"] = ["user:favorite"]  # ASSUMPTION Z-META; the only tag this server ever sends
         result = await self.zaparoo.call("media.search", params)
         rows = result.get("results") if isinstance(result, dict) else None
         return [r for r in rows or [] if isinstance(r, dict)]
@@ -411,6 +479,15 @@ class MisterHost:
         if versions.older_than(self.zaparoo.version, versions.LAUNCH_BY_REF):
             # media.meta answers from 2.12.0 but without zapScript, which would read as "the game is gone".
             raise MisterError(versions.too_old(self.name, self.zaparoo.version) or "")
+        media = await self._meta(media_id)
+        if not media.get("zapScript") or media.get("isMissing"):
+            raise self._unavailable(media_id)
+        return self._game_name(media, media_id), str(media["zapScript"])
+
+    def _unavailable(self, media_id: int) -> MisterError:
+        return MisterError(f"Game {self.name}/{media_id} isn't available on {self.name} any more; search again.")
+
+    async def _meta(self, media_id: int) -> dict[str, Any]:
         try:
             result = await self.zaparoo.call("media.meta", {"mediaId": media_id})
         except ZaparooError as exc:
@@ -418,12 +495,80 @@ class MisterHost:
                 f"Game {self.name}/{media_id} isn't in {self.name}'s library any more ({exc}); search again."
             ) from None
         media = result.get("media") if isinstance(result, dict) else None
-        if not isinstance(media, dict) or not media.get("zapScript") or media.get("isMissing"):
-            raise MisterError(f"Game {self.name}/{media_id} isn't available on {self.name} any more; search again.")
-        raw_title = media.get("title")
-        title: dict[str, Any] = raw_title if isinstance(raw_title, dict) else {}
-        name = str(title.get("name") or Path(str(media.get("path") or "")).stem or f"game {media_id}")
-        return name, str(media["zapScript"])
+        if not isinstance(media, dict):
+            raise self._unavailable(media_id)
+        return media
+
+    def _game_name(self, media: dict[str, Any], media_id: int) -> str:
+        title = _dict(media.get("title"))
+        return str(title.get("name") or Path(str(media.get("path") or "")).stem or f"game {media_id}")
+
+    async def details(self, media_id: int) -> GameDetails:
+        """What Zaparoo knows about a media row. Works on a missing file, unlike a launch."""
+        media = await self._meta(media_id)
+        title = _dict(media.get("title"))
+        system = _dict(title.get("system"))
+        tags = _tags(media.get("tags"), title.get("tags"))
+        description = _description(media, title)
+        types: list[str] | None = None
+        if not versions.older_than(self.zaparoo.version, versions.IMAGE_TYPES):
+            found = [media.get("availableImageTypes"), title.get("availableImageTypes")]
+            types = list(dict.fromkeys(_clip(t, limits.TAG_MAX) for f in found if isinstance(f, list) for t in f))
+            types = types[: limits.TAG_TYPES_MAX]
+        note = None
+        if not description:
+            what = "description" if tags else "tags or description"
+            note = (
+                f"The game is in {self.name}'s library, but Zaparoo has no {what} for it: nothing has been scraped. "
+                "Scraping it in Zaparoo's app fills that in."
+            )
+        return {
+            "ref": f"{self.name}/{media_id}",
+            "host": self.name,
+            "name": _clip(self._game_name(media, media_id), limits.NAME_MAX),
+            "system": _clip(system.get("id"), limits.TAG_MAX),
+            "system_name": _clip(system.get("name"), limits.NAME_MAX),
+            # Never the absolute path: where a relative one isn't given, the file name is enough.
+            "path": _clip(media.get("relativePath") or Path(str(media.get("path") or "")).name, limits.PATH_MAX),
+            "missing": bool(media.get("isMissing")),
+            "tags": tags,
+            "description": _clip(description, limits.DESCRIPTION_MAX) or None,
+            "description_truncated": len(description) > limits.DESCRIPTION_MAX,
+            "image_types": types,
+            "cover": None,
+            "note": note,
+        }
+
+    async def cover(self, media_id: int) -> tuple[bytes, str] | str:
+        """(image bytes, content type), or a sentence saying why there is none."""
+        if versions.older_than(self.zaparoo.version, versions.COVERS):
+            return versions.too_old(self.name, self.zaparoo.version) or ""
+        self._limit(self.cover_bucket, "fetch cover art")
+        try:
+            # No `delivery`: inline is the default, a path on the MiSTer is no use here, and 2.14 to 2.16 refuse the
+            # parameter as unknown.
+            result = await self.zaparoo.call(
+                "media.image", {"mediaId": media_id, "maxSize": limits.COVER_SIZE}, timeout=20.0
+            )  # ASSUMPTION Z-META
+        except ZaparooError as exc:
+            if exc.category == "not_found" or "no image found" in str(exc):
+                return (
+                    f"Zaparoo on {self.name} has no cover art for this game; scraping it in Zaparoo's app may add some."
+                )
+            raise MisterError(
+                f"Zaparoo on {self.name} couldn't send the cover art: {_clip(exc, limits.PATH_MAX)}"
+            ) from None
+        answer = _dict(result)
+        kind, encoded = str(answer.get("contentType") or ""), answer.get("data")
+        if kind not in _IMAGE_TYPES or not isinstance(encoded, str):
+            return f"Zaparoo on {self.name} sent cover art in a form this server can't show."
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            return f"Zaparoo on {self.name} sent cover art that isn't valid base64."
+        if len(data) > limits.COVER_BYTES_MAX:
+            return f"The cover art on {self.name} is too large to send ({len(data) // 1024} KiB)."
+        return data, kind
 
     async def launch(self, media_id: int | None, system: str | None) -> Outcome:
         if (media_id is None) == (system is None):
