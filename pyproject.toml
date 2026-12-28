@@ -24,11 +24,11 @@ classifiers = [
     "Topic :: Games/Entertainment",
 ]
 dependencies = [
-    "mcp>=2.3,<3",
+    "mcp>=2.4,<3",
     "aiohttp>=3.9",          # Zaparoo Core's WebSocket API (client), and the simulator's fake Zaparoo (server)
     "asyncssh>=2.17",        # MiSTer.ini and saves over SSH/SFTP, and the simulator's fake MiSTer
     "typing_extensions>=4.7",
-    "pyjwt[crypto]>=2.10",   # verifying Cloudflare Access assertions (remote.py)
+    "pyjwt[crypto]>=2.15",   # verifying Cloudflare Access assertions (remote.py)
     "uvicorn>=0.31",         # the HTTP transport (remote.py)
     "aiomqtt>=2.3",          # the play tracker's MQTT connection to Home Assistant (track.py)
 ]
